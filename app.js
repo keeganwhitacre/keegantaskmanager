@@ -87,6 +87,10 @@ function performTaskAction(id, action, renderDelay) {
       delete task.completedAt;
     } else {
       task.pinnedToday = action === 'today';
+      if (task.pinnedToday && task.done) {
+        task.done = false;
+        delete task.completedAt;
+      }
       if (action === 'upcoming') task.placement = 'upcoming';
       else delete task.placement;
     }
@@ -125,8 +129,7 @@ function makeTaskRow(task, today) {
   const due = task.due ? `<span class="due ${dueStatus}">Due ${esc(dateLabel)}</span>` : '';
   const repeat = task.recur ? '<span aria-label="Repeating task" title="Repeating task">↻</span>' : '';
   const note = task.note ? `<div class="note${task.noteIsMono ? ' note-mono' : ''}">${esc(task.note)}</div>` : '';
-  const moveAction = currentView === 'today' ? 'upcoming' : currentView === 'upcoming' ? 'today' : 'restore';
-  const moveText = moveAction === 'restore' ? 'Restore' : `Move to ${viewNames[moveAction]}`;
+  const moveAction = currentView === 'today' ? 'upcoming' : 'today';
 
   row.innerHTML = `
     <button type="button" class="task-cb" aria-label="${task.done ? 'Restore task' : 'Finish task'}"></button>
@@ -134,10 +137,10 @@ function makeTaskRow(task, today) {
       <div class="task-title"><button type="button" class="task-title-button">${esc(task.title || task.text || 'Untitled task')}</button></div>
       ${note}<div class="task-meta">${categories}${repeat}${due}</div>
     </div>
-    ${task.done ? '' : `<button class="task-move" type="button">${moveText}</button>`}`;
+    <button class="task-move" type="button">Move to ${viewNames[moveAction]}</button>`;
 
   row.querySelector('.task-cb').addEventListener('click', () => performTaskAction(task.id, task.done ? 'restore' : 'finish'));
-  row.querySelector('.task-move')?.addEventListener('click', () => performTaskAction(task.id, moveAction));
+  row.querySelector('.task-move').addEventListener('click', () => performTaskAction(task.id, moveAction));
   row.addEventListener('click', event => {
     if (!event.target.closest('.task-cb, .task-move')) openTaskEditor(task);
   });
@@ -146,6 +149,8 @@ function makeTaskRow(task, today) {
     attachSwipe(wrap, row, task.id, { action: 'finish', label: 'Finish', icon: finishIcon }, { action: 'upcoming', label: 'Upcoming', icon: rightIcon });
   } else if (currentView === 'upcoming') {
     attachSwipe(wrap, row, task.id, { action: 'today', label: 'Today', icon: leftIcon });
+  } else {
+    attachSwipe(wrap, row, task.id, null, { action: 'today', label: 'Today', icon: rightIcon });
   }
   wrap.append(row);
   return wrap;
@@ -194,7 +199,7 @@ function attachSwipe(wrap, row, id, left, right) {
       blockedClick = true;
       row.setPointerCapture(event.pointerId);
     }
-    distance = dx > 0 && !right ? 0 : dx;
+    distance = (dx < 0 ? left : right) ? dx : 0;
     const visibleDistance = Math.sign(distance) * Math.min(132, Math.abs(distance));
     row.style.transform = `translateX(${visibleDistance}px)`;
     hints.forEach((hint, index) => {
@@ -387,7 +392,7 @@ function openTaskEditor(task) {
   byId('deleteTaskBtn').hidden = !task;
   const mobileMove = byId('mobileMoveBtn');
   mobileMove.hidden = !task;
-  mobileMove.textContent = task?.done ? 'Restore' : currentView === 'today' ? 'Move to Upcoming' : 'Move to Today';
+  mobileMove.textContent = currentView === 'today' ? 'Move to Upcoming' : 'Move to Today';
   titleInput.value = task ? task.title || task.text || '' : quickAdd.value;
   byId('taskDueInput').value = task?.due || '';
   byId('taskNoteInput').value = task?.note || '';
@@ -523,7 +528,7 @@ byId('taskForm').addEventListener('submit', saveTask);
 byId('deleteTaskBtn').addEventListener('click', () => { closeSheet(); performTaskAction(state.editingId, 'delete'); });
 byId('mobileMoveBtn').addEventListener('click', () => {
   closeSheet();
-  performTaskAction(state.editingId, { today: 'upcoming', upcoming: 'today', finished: 'restore' }[currentView]);
+  performTaskAction(state.editingId, currentView === 'today' ? 'upcoming' : 'today');
 });
 byId('recurFrequency').addEventListener('change', updateRepeatField);
 for (const id of ['overlay', 'closeAddSheet', 'closeSettingsSheet']) byId(id).addEventListener('click', closeSheet);
