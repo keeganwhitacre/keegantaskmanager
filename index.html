@@ -2,12 +2,11 @@
 <html lang="en" data-theme="light">
 <head>
   <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, maximum-scale=1.0, user-scalable=no">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="Tasks">
-  <meta name="theme-color" content="#f2f2f7" media="(prefers-color-scheme: light)">
-  <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
+  <meta id="themeColor" name="theme-color" content="#f2f2f7">
   <link rel="manifest" href="manifest.json">
   <link rel="icon" type="image/png" href="favicon.png">
   <title>Tasks</title>
@@ -18,24 +17,11 @@
         var t = localStorage.getItem('kw_theme_v3') || 'light';
         if (t === 'halcyon' || t === 'newsprint' || t === 'ios26' || t === 'bel-bel') t = 'light';
         if (t === 'aurora' || t === 'neon' || t === 'ios-dark') t = 'dark';
-        document.documentElement.setAttribute('data-theme', t);
+        document.documentElement.dataset.theme = t;
+        document.getElementById('themeColor').content = t === 'dark' ? '#000000' : '#f2f2f7';
       } catch(e) {}
     })();
   </script>
-
-  <link rel="modulepreload" href="state.js">
-  <link rel="modulepreload" href="sync.js">
-  <link rel="modulepreload" href="router.js">
-  <link rel="modulepreload" href="bel.js">
-  <link rel="modulepreload" href="dashboard.js">
-  <link rel="modulepreload" href="confnotes.js">
-  <link rel="modulepreload" href="desktop-sidebar.js">
-  
-  <script src="lib/marked.min.js" onerror="
-    var s=document.createElement('script');
-    s.src='https://cdnjs.cloudflare.com/ajax/libs/marked/9.1.6/marked.min.js';
-    document.head.appendChild(s);
-  "></script>
 
   <style>
     /* ══════════════════════════════════════════════════════════════════
@@ -130,7 +116,7 @@
       
       /* The Shelf method: Explicit height, NO absolute/fixed positioning */
       height: 100vh; 
-      height: calc(var(--vh, 1vh) * 100); 
+      height: 100dvh;
       width: 100%; 
       
       overflow: hidden;
@@ -138,25 +124,12 @@
       -webkit-font-smoothing: antialiased;
       -webkit-user-select: none; user-select: none;
     }
-    body:has(.overlay.open) { overflow: hidden; }
 
-    /* ── ROUTING LOGIC ── */
-    .app-view { display: none; flex: 1; flex-direction: column; overflow: hidden; }
-    #confNotesView { position: relative; }
-    
-    #tasksView { display: flex; } 
-    body.reflect-mode #tasksView { display: none !important; }
-    body.notes-mode #tasksView { display: none !important; }
-    body.bel-mode #tasksView { display: none !important; }
-
-    body.reflect-mode #reflectView { display: flex !important; }
-    body.notes-mode #confNotesView { display: flex !important; }
-    body.bel-mode #belView { display: flex !important; }
 
     /* ── GLASS HUB NAVIGATION ── */
     .glass-nav-wrap {
       position: fixed; z-index: 90; pointer-events: none;
-      bottom: 23px; left: 0; width: 100%;
+      bottom: max(14px, var(--safe-bottom)); left: 0; width: 100%;
       display: flex; justify-content: center;
       transition: transform 0.4s cubic-bezier(0.16,1,0.3,1), opacity 0.3s;
     }
@@ -174,67 +147,6 @@
       background: rgba(24,24,26,0.42);
       box-shadow: 0 22px 48px -12px rgba(0,0,0,0.62), 0 4px 16px rgba(0,0,0,0.22), inset 0 1px 0 rgba(255,255,255,0.07);
       border: 1px solid rgba(255,255,255,0.09);
-    }
-
-    .nav-slot {
-      flex: 1; position: relative; height: 48px;
-      display: flex; align-items: center; justify-content: center;
-    }
-
-    .nav-btn {
-      position: absolute;
-      width: 48px; height: 48px; border-radius: 100px;
-      display: flex; align-items: center; justify-content: center;
-      background: transparent; border: none; color: var(--text-3);
-      cursor: pointer;
-      transition: all 0.5s cubic-bezier(0.175, 0.885, 0.32, 1.275);
-    }
-    .nav-btn:active { opacity: 0.8; }
-   .nav-btn.active {
-      width: 58px; height: 58px;
-      background: var(--text-1); color: var(--bg-canvas);
-      transform: translateY(-20px) rotate(3deg);
-      box-shadow: 0 10px 24px rgba(0,0,0,0.25);
-    }
-    .nav-btn svg {
-      width: 24px; height: 24px;
-      stroke: currentColor; fill: none; stroke-width: 2.5;
-      stroke-linecap: round; stroke-linejoin: round;
-      transition: all 0.3s;
-    }
-    .nav-btn.active svg { width: 28px; height: 28px; transform: rotate(-3deg); }
-
-    .nav-dot {
-      position: absolute; bottom: 0;
-      width: 5px; height: 5px; border-radius: 50%;
-      background: var(--text-1); opacity: 0;
-      transition: opacity 0.3s;
-      pointer-events: none;
-    }
-    .nav-btn.active ~ .nav-dot { opacity: 1; }
-
-    .dock-bottom-actions {
-      display: none;
-      flex-direction: column; align-items: center; gap: 16px;
-      margin-top: 24px; padding-top: 24px;
-      border-top: 1px solid var(--border); width: 100%;
-    }
-    .dock-icon-btn { color: var(--text-4); cursor: pointer; transition: color 0.2s; background: none; border: none; display: flex; }
-    .dock-icon-btn:hover { color: var(--text-1); }
-    .dock-icon-btn svg { width: 22px; height: 22px; stroke: currentColor; fill: none; stroke-width: 2.5; stroke-linecap: round; }
-
-    /* ── Desktop ── */
-    @media (min-width: 768px) {
-      body { padding-left: 120px; }
-      .glass-nav-wrap { bottom: 0; top: 0; left: 24px; width: auto; align-items: center; }
-      .glass-panel { width: 72px; height: auto; flex-direction: column; padding: 12px; border-radius: 40px; }
-      .nav-slot { width: 100%; height: 64px; }
-      .nav-btn.active { transform: translateX(12px) rotate(3deg); }
-      .nav-btn.active:active { transform: translateX(12px) scale(0.9) rotate(3deg); }
-      .nav-dot { display: none; }
-      .dock-bottom-actions { display: flex; }
-      #quickAddWrap { bottom: 32px; left: 120px; right: auto; width: 320px; }
-      body.scrolling-down .glass-nav-wrap { transform: none; opacity: 1; pointer-events: auto; }
     }
 
     /* ── GLOBAL LAYOUT HELPERS ── */
@@ -258,41 +170,6 @@
     }
     .icon-btn:active { opacity: 0.6; }
     .icon-btn svg { width: 16px; height: 16px; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; }
-    #cnPinBtn.pinned { color: var(--accent); }
-    #cnPinBtn.pinned svg { fill: currentColor; }
-
-    /* ══════════════════════════════════════════════════════════════════
-       CUSTOM SCROLLBARS
-    ══════════════════════════════════════════════════════════════════ */
-    /* Firefox compatibility */
-    .scroll-container, #cnListView, .sheet, #cnDetailView {
-      scrollbar-width: thin;
-      scrollbar-color: var(--text-4) transparent;
-    }
-    
-    /* WebKit (Safari/Chrome/iOS) */
-    ::-webkit-scrollbar {
-      width: 6px;  /* Make the vertical scrollbar slim */
-      height: 6px; /* Make horizontal scrollbars slim */
-    }
-    
-    /* The track (background) */
-    ::-webkit-scrollbar-track {
-      background: transparent; 
-      border-radius: 10px;
-    }
-    
-    /* The draggable thumb */
-    ::-webkit-scrollbar-thumb {
-      background: var(--text-4); /* Uses your existing subtle gray variable */
-      border-radius: 10px;       /* Pill shape */
-    }
-    
-    /* Hover state for the thumb */
-    ::-webkit-scrollbar-thumb:hover {
-      background: var(--text-3); /* Darkens slightly when hovered */
-    }
-    
     /* ── FILTER CHIPS ── */
     .filter-scroll {
       display: flex; gap: 8px; overflow-x: auto; padding-bottom: 8px;
@@ -319,16 +196,7 @@
 
     /* ── TASKS VIEW ── */
     .section { margin-bottom: 24px; }
-    .sec-header {
-      margin: 20px 0 10px 4px; display: flex; align-items: center; gap: 8px; cursor: pointer;
-    }
-    .sec-title { font-size: 18px; font-weight: 700; color: var(--text-1); letter-spacing: -0.02em; }
-    .sec-count { font-size: 12px; font-weight: 600; color: var(--text-3); background: rgba(0,0,0,0.06); padding: 2px 8px; border-radius: 12px; }
-    .sec-toggle { font-size: 12px; color: var(--text-3); margin-left: auto; transition: transform 0.2s; padding-right: 8px;}
-    .section.collapsed .sec-toggle { transform: rotate(-90deg); }
-    .section.collapsed > div:not(.sec-header) { display: none; }
-
-    .section > div:not(.sec-header) {
+    .section > div {
       background: var(--bg-surface); border-radius: 16px; overflow: hidden;
       box-shadow: 0 2px 8px rgba(0,0,0,0.03); border: 0.5px solid var(--border);
     }
@@ -337,15 +205,13 @@
     .task-wrap:last-child { border-bottom: none; }
     
     .task {
-      background: transparent; border: none; padding: 14px 16px; gap: 14px;
+      background: var(--bg-surface); border: none; padding: 12px 14px; gap: 12px;
       display: flex; align-items: flex-start; cursor: pointer;
     }
-    .task:active { background: rgba(0,0,0,0.03); }
-    @media (prefers-color-scheme: dark) { .task:active { background: rgba(255,255,255,0.04); } }
     
     .task-cb {
       width: 22px; height: 22px; border-radius: 50%; border: 2px solid var(--border-md);
-      margin-top: 1px; flex-shrink: 0; display: flex; align-items: center; justify-content: center;
+      background: transparent; cursor: pointer; flex-shrink: 0; display: flex; align-items: center; justify-content: center;
       transition: all 0.15s;
     }
     .task.hi .task-cb { border-color: var(--danger); }
@@ -374,9 +240,6 @@
     .cat-personal::before  { background: var(--cat-personal);   box-shadow: 0 0 6px var(--cat-personal); }
     .cat-hobby::before     { background: var(--cat-hobby);      box-shadow: 0 0 6px var(--cat-hobby); }
     
-    .status { padding: 2px 8px; border-radius: 8px; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em;}
-    .status.waiting { background: rgba(255,149,0,0.1); color: var(--warning); }
-    .status.blocked { background: rgba(255,59,48,0.1); color: var(--danger); }
     
     .due { margin-left: auto; font-family: ui-monospace, monospace; font-size: 12px; }
     .due.overdue { color: var(--danger); }
@@ -384,21 +247,15 @@
 
     .note { font-size: 14px; color: var(--text-3); margin-top: 4px; line-height: 1.4; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 
-    .swipe-bg { position: absolute; inset: 0; background: rgba(255,59,48,0.12); display: flex; align-items: center; justify-content: flex-end; padding-right: 18px; opacity: 0; pointer-events: none; }
-    .swipe-bg svg { width: 17px; height: 17px; stroke: var(--danger); fill: none; stroke-width: 2; stroke-linecap: round; }
-    .swipe-bg-defer { position: absolute; inset: 0; background: rgba(52,199,89,0.12); display: flex; align-items: center; justify-content: flex-start; padding-left: 18px; gap: 6px; opacity: 0; pointer-events: none; }
-    .swipe-bg-defer svg { width: 15px; height: 15px; stroke: var(--success); fill: none; stroke-width: 2; stroke-linecap: round; }
-    .swipe-bg-defer span { font-size: 12px; font-weight: 600; color: var(--success); }
-
     /* ── FLOATING QUICK ADD ── */
     #quickAddWrap {
       position: fixed; 
-      bottom: 100px; left: 20px; right: 20px;
+      bottom: calc(max(14px, var(--safe-bottom)) + 72px); left: 20px; right: 20px;
       max-width: 720px; margin: 0 auto;
       background: rgba(255,255,255,0.42);
       backdrop-filter: blur(28px) saturate(210%); -webkit-backdrop-filter: blur(28px) saturate(210%);
       border-radius: 99px;
-      padding: 10px 16px; display: flex !important; align-items: center; gap: 12px;
+      padding: 10px 16px; display: flex; align-items: center; gap: 12px;
       box-shadow: 0 22px 48px -12px rgba(0,0,0,0.18), 0 4px 16px rgba(0,0,0,0.06);
       border: 1px solid rgba(255,255,255,0.65); z-index: 40;
     }
@@ -418,246 +275,6 @@
     
     .quick-add-input { flex: 1; border: none; background: transparent; font-size: 16px; color: var(--text-1); outline: none; min-width: 0; }
     .quick-add-input::placeholder { color: var(--text-3); font-weight: 500;}
-
-    /* ── ZETTELKASTEN AUTOCOMPLETE ── */
-    .cn-ac-dropdown {
-      display: none; /* Hidden by default */
-      position: absolute;
-      z-index: 200;
-      width: 280px;
-      max-height: 220px;
-      overflow-y: auto;
-      background: rgba(255, 255, 255, 0.75);
-      backdrop-filter: blur(28px) saturate(210%); 
-      -webkit-backdrop-filter: blur(28px) saturate(210%);
-      border: 0.5px solid var(--border-md);
-      border-radius: 12px;
-      box-shadow: 0 10px 40px rgba(0,0,0,0.15);
-      padding: 6px;
-      flex-direction: column;
-      gap: 2px;
-    }
-    [data-theme="dark"] .cn-ac-dropdown {
-      background: rgba(28, 28, 30, 0.75);
-    }
-    .cn-ac-item {
-      padding: 10px 12px;
-      border-radius: 8px;
-      font-size: 14px;
-      font-weight: 500;
-      color: var(--text-2);
-      cursor: pointer;
-      display: flex;
-      align-items: center;
-      gap: 10px;
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      transition: background 0.1s;
-    }
-    .cn-ac-item.selected, .cn-ac-item:hover {
-      background: var(--accent);
-      color: #fff;
-    }
-    .cn-ac-icon { font-size: 14px; opacity: 0.8; }
-
-    /* ── REFLECT (Dashboard) STYLES ── */
-.reflect-card { background: var(--bg-surface); border-radius: 16px; padding: 20px; margin-bottom: 16px; box-shadow: 0 2px 8px rgba(0,0,0,0.03); border: 0.5px solid var(--border); }
-    .reflect-card-label { font-size: 13px; font-weight: 700; color: var(--text-3); text-transform: uppercase; letter-spacing: 0.04em; margin-bottom: 16px; display: flex; justify-content: space-between; align-items: center;}
-    
-    .affect-grid-wrap { display: flex; align-items: flex-start; gap: 16px; }
-    .affect-grid { position: relative; width: 140px; height: 140px; border-radius: 12px; border: 0.5px solid var(--border-md); touch-action: none; cursor: crosshair; flex-shrink: 0;}
-    .affect-grid-bg { position: absolute; inset: 0; border-radius: 12px; overflow: hidden; }
-    .affect-crosshair-h { position: absolute; top: 50%; left: 0; right: 0; height: 0.5px; background: var(--border); pointer-events: none; }
-    .affect-crosshair-v { position: absolute; left: 50%; top: 0; bottom: 0; width: 0.5px; background: var(--border); pointer-events: none; }
-    .affect-dot { position: absolute; width: 12px; height: 12px; border-radius: 50%; background: var(--accent); transform: translate(-50%, -50%); pointer-events: none; box-shadow: 0 0 0 3px rgba(0,122,255,0.2); transition: left 0.1s, top 0.1s; }
-    .affect-axis-label { position: absolute; font-size: 10px; font-weight: 600; color: var(--text-4); pointer-events: none; text-transform: uppercase; letter-spacing: 0.04em; }
-    .affect-y-top { top: 6px; left: 50%; transform: translateX(-50%); }
-    .affect-y-bot { bottom: 6px; left: 50%; transform: translateX(-50%); }
-    .affect-x-left { left: 6px; top: 50%; transform: translateY(-50%); }
-    .affect-x-right { right: 6px; top: 50%; transform: translateY(-50%); }
-    
-    .affect-right { flex: 1; min-width: 0; }
-    .affect-ctx-chip { font-size: 12px; font-weight: 600; padding: 5px 12px; border-radius: 12px; border: 0.5px solid var(--border-md); color: var(--text-3); cursor: pointer; transition: all 0.15s; background: var(--bg-canvas);}
-    .affect-ctx-chip.active { background: var(--text-1); border-color: transparent; color: var(--bg-surface); }
-    .affect-mini-dot { width: 10px; height: 10px; border-radius: 50%; flex-shrink: 0; }
-    .affect-mini-dot.today { box-shadow: 0 0 0 2px var(--accent); }
-    
-    .habit-row { display: flex; align-items: center; gap: 8px; padding: 10px 0; border-bottom: 0.5px solid var(--border); }
-    .habit-row:last-child { border-bottom: none; }
-    .habit-label { font-size: 15px; font-weight: 500; color: var(--text-1); flex: 1; }
-    .habit-checks { display: flex; gap: 4px; }
-    .habit-cb { width: 28px; height: 26px; border-radius: 8px; border: 1px solid var(--border-md); background: var(--bg-canvas); font-size: 10px; font-weight:600; font-family: ui-monospace, monospace; color: var(--text-3); display: flex; align-items: center; justify-content: center; cursor: pointer; transition: all 0.15s; }
-    .habit-cb.checked { background: rgba(52,199,89,0.15); color: var(--success); border-color: transparent; }
-    .habit-cb.checked-bad { background: rgba(255,59,48,0.1); color: var(--danger); border-color: transparent; }
-    .habit-cb.off { background: transparent; border-style: dashed; color: transparent; }
-    .habit-cb.today-col { border-color: var(--accent); }
-    .habit-cb.future { opacity: 0.3; pointer-events: none; }
-    .d-day-label { font-size: 11px; font-weight: 600; color: var(--text-3); text-align: center; width: 28px; font-family: ui-monospace, monospace;}
-    .d-day-label.today-col { color: var(--accent); }
-
-    /* ── NOTES VIEW (Split Pane Desktop, List Mobile) ── */
-    .notes-split { display: flex; flex: 1; overflow: hidden; flex-direction: column; }
-    #cnListView { flex: 1; overflow-y: auto; padding: 0 20px calc(120px + var(--safe-bottom)); }
-    #cnNotesList { display: flex; flex-direction: column; gap: 12px; }
-
-    .cn-note-card {
-      background: var(--bg-surface); border-radius: 16px; padding: 16px;
-      box-shadow: 0 2px 8px rgba(0,0,0,0.03); cursor: pointer; border: 2px solid transparent;
-      opacity: 1 !important; transition: border 0.15s, background 0.15s;
-    }
-    .cn-note-card.cn-active-note { border-color: var(--accent); }
-
-    .recur-badge { font-size: 11px; font-weight: 600; color: var(--text-3); background: var(--bg-canvas); border: 0.5px solid var(--border); padding: 1px 6px; border-radius: 6px; }
-.cn-folder-chip { font-size: 11px; font-weight: 600; color: var(--text-2); background: var(--bg-canvas); border: 0.5px solid var(--border); padding: 1px 8px; border-radius: 6px; }
-    
-    .cn-card-eyebrow { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
-    .cn-type-badge { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; }
-    .cn-type-badge.memo { color: var(--text-3); }
-    .cn-type-badge.paper { color: var(--cat-manuscript); }
-    .cn-type-badge.idea { color: var(--cat-phd); }
-    .cn-card-time { font-size: 11px; color: var(--text-4); margin-left: auto; }
-    
-    .cn-card-title { font-size: 16px; font-weight: 700; color: var(--text-1); margin-bottom: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .cn-card-preview { font-size: 14px; color: var(--text-3); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; line-height: 1.4;}
-    .cn-card-preview.cn-blurred { filter: blur(5px); opacity: 0.6; pointer-events: none; user-select: none; }
-    
-    .cn-card-meta { display: flex; gap: 8px; margin-top: 8px; align-items: center;}
-    .idea-status { font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 8px; }
-    .idea-status.raw { background: rgba(0,0,0,0.05); color: var(--text-2); }
-    .idea-status.developing { background: rgba(255,149,0,0.1); color: var(--warning); }
-    .idea-status.ready-to-pitch { background: rgba(52,199,89,0.1); color: var(--success); }
-
-    /* Notes Empty State */
-    .cn-empty { text-align: center; padding: 48px 20px; color: var(--text-3); }
-    .cn-empty-icon { font-size: 36px; margin-bottom: 10px; opacity: 0.3; }
-    .cn-empty-text { font-size: 14px; line-height: 1.6; font-weight: 500;}
-
-    /* Note Editor */
-     #cnDetailView {
-       position: absolute; inset: 0; background: var(--bg-canvas); z-index: 10;
-      display: none; flex-direction: column; overflow-y: auto;
-       -webkit-overflow-scrolling: touch;
-       scroll-padding-bottom: 80px;
-     }
-    /* cn-no-note: managed by JS via showDesktopEmptyState() */
-    
-    .cn-detail-topbar { 
-      position: sticky; 
-      top: 0; 
-      z-index: 100; 
-      background: var(--bg-canvas); /* Required for sticky to hide text behind it */
-      padding: calc(var(--safe-top) + 16px) 20px 8px; 
-      display: flex; 
-      align-items: center; 
-      gap: 12px; 
-    }
-    .cn-back-btn { background: none; border: none; color: var(--accent); display: flex; align-items: center; gap: 4px; font-size: 16px; cursor: pointer;}
-    .cn-back-btn svg { width: 24px; height: 24px; stroke: currentColor; fill: none; stroke-width: 2.5; stroke-linecap: round; }
-    .cn-detail-topbar-title { font-size: 14px; font-weight: 600; color: var(--text-2); flex: 1; text-align: center; }
-    
-    .cn-editor-body { flex: 1; padding: 20px 20px 100px 20px; max-width: 800px; margin: 0 auto; width: 100%; }
-    .cn-detail-title-input { width: 100%; border: none; outline: none; background: transparent; font-size: 36px; font-weight: 800; letter-spacing: -0.03em; color: var(--text-1); margin-bottom: 16px; line-height: 1.2; }
-    .cn-detail-title-input::placeholder { color: var(--text-4); }
-    
-    .cn-type-row, .cn-idea-status-row, .cn-tag-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 24px; }
-    .cn-type-chip, .cn-idea-chip, .cn-tag-chip { padding: 4px 10px; border-radius: 6px; font-size: 12px; font-weight: 600; background: var(--bg-canvas); color: var(--text-3); border: 0.5px solid var(--border); cursor: pointer; transition: all 0.15s;}
-    .cn-type-chip.active, .cn-idea-chip.active, .cn-tag-chip.active { background: var(--text-2); color: var(--bg-canvas); border-color: transparent;}
-    
-    .cn-url-input { width: 100%; background: var(--bg-surface); border: 0.5px solid var(--border); border-radius: 12px; padding: 12px 16px; font-size: 14px; margin-bottom: 16px; outline: none; color: var(--text-1); box-sizing: border-box; }
-    .cn-url-input:focus { border-color: var(--accent); }
-    
-    .cn-editor-divider { height: 1px; background: var(--border); margin: 0 0 24px 0; opacity: 0.5; }
-    
-    .cn-detail-body-input { 
-      width: 100%; 
-      min-height: 60vh; 
-      border: none; 
-      outline: none; 
-      background: transparent; 
-      font-size: 18px; 
-      line-height: 1.7; 
-      color: var(--text-1); 
-      resize: none; 
-      box-sizing: border-box; 
-      overflow-y: hidden;    /* Kills the internal iOS scrollbar */
-      padding-bottom: 40px;
-    }
-    /* ── MARKDOWN PREVIEW EXTENDED STYLING ── */
-    .cn-md-preview blockquote {
-      border-left: 3px solid var(--accent);
-      padding-left: 16px;
-      margin: 16px 0;
-      color: var(--text-3);
-      font-style: italic;
-    }
-    .cn-md-preview hr {
-      border: none;
-      height: 1px;
-      background: var(--border-md);
-      margin: 24px 0;
-    }
-    .cn-md-preview img {
-      max-width: 100%;
-      border-radius: 12px;
-      margin: 16px 0;
-      border: 0.5px solid var(--border);
-    }
-    .cn-md-preview pre {
-      background: var(--bg-surface);
-      padding: 16px;
-      border-radius: 12px;
-      overflow-x: auto;
-      border: 0.5px solid var(--border);
-      margin: 16px 0;
-      font-size: 14px;
-    }
-    .cn-md-preview code {
-      font-family: ui-monospace, monospace;
-      background: var(--bg-surface);
-      padding: 2px 6px;
-      border-radius: 6px;
-      font-size: 14px;
-      border: 0.5px solid var(--border);
-    }
-    .cn-md-preview pre code {
-      background: transparent;
-      padding: 0;
-      border: none;
-    }
-    .cn-md-preview input[type="checkbox"] {
-      margin-right: 8px;
-      accent-color: var(--accent);
-      transform: translateY(1px); /* Aligns nicely with text */
-    }  
-
-    /* Markdown Preview Overrides */
-    .cn-md-preview { font-size: 18px; line-height: 1.7; color: var(--text-1); padding-bottom: 60px;}
-    .cn-md-preview h1, .cn-md-preview h2 { color: var(--text-1); font-weight: 700; margin-top: 1.5em; margin-bottom: 0.5em;}
-    .cn-md-preview ul, .cn-md-preview ol { padding-left: 24px; margin-bottom: 16px; margin-top: 8px;}
-    .cn-md-preview li { margin-bottom: 4px; display: list-item; list-style-position: outside;}
-    .cn-md-preview a { color: var(--accent); text-decoration: underline; }
-    .internal-note-link { color: var(--accent); text-decoration: none; font-weight: 500; background: var(--accent-faded); padding: 2px 6px; border-radius: 6px;}
-
-    /* ── NOTES EMPTY STATE (desktop) ── */
-    #cnDetailEmpty {
-      display: none; flex-direction: column; align-items: center; justify-content: center;
-      flex: 1; color: var(--text-4); gap: 12px; user-select: none; pointer-events: none;
-      padding: 40px;
-    }
-    #cnDetailEmpty svg { width: 48px; height: 48px; stroke: var(--text-4); fill: none; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
-    #cnDetailEmpty span { font-size: 14px; font-weight: 500; letter-spacing: 0.01em; }
-    #cnEditorInner { display: flex; flex-direction: column; flex: 1;}
-
-    /* ── ANIMATIONS ── */
-    @keyframes taskIn { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
-    .task-wrap.entering { animation: taskIn 0.25s cubic-bezier(0.2,0.9,0.3,1) both; }
-    @keyframes cnDetailIn  { from { opacity: 0; transform: translateY(30px); } to { opacity: 1; transform: none; } }
-    @keyframes cnDetailOut { from { opacity: 1; transform: none; } to { opacity: 0; transform: translateY(30px); } }
-    @keyframes cnListIn    { from { opacity: 0; } to { opacity: 1; } }
-    .cn-detail-enter { animation: cnDetailIn  0.25s cubic-bezier(0.2,0.9,0.3,1) both; }
-    .cn-detail-exit  { animation: cnDetailOut 0.18s ease both; }
-    .cn-list-enter   { animation: cnListIn    0.2s ease both; }
 
     /* ── OVERLAY & SHEETS ── */
     .overlay { position: fixed; inset: 0; background: var(--bg-overlay); z-index: 150; opacity: 0; pointer-events: none; transition: opacity 0.3s; }
@@ -694,672 +311,116 @@
     .s-chip { padding: 8px 14px; border-radius: 12px; font-size: 14px; font-weight: 600; background: var(--bg-canvas); color: var(--text-2); border: 0.5px solid var(--border); cursor: pointer;}
     .s-chip.active { background: var(--text-1); color: var(--bg-surface); border-color: transparent;}
     
-    /* Settings Form UI */
-    .habit-settings-row { margin-bottom: 12px; padding: 12px; background: var(--bg-canvas); border-radius: 12px; border: 0.5px solid var(--border); box-sizing: border-box; }
-    .habit-settings-top { display: flex; gap: 8px; align-items: center; margin-bottom: 12px; }
-    .habit-bad-toggle { font-size: 12px; font-weight: 600; padding: 6px 10px; border-radius: 8px; background: var(--bg-surface); color: var(--text-3); cursor: pointer; border: 0.5px solid var(--border); white-space: nowrap; transition: all 0.15s;}
-    .habit-bad-toggle.active { background: rgba(255,59,48,0.1); color: var(--danger); border-color: transparent; }
-    .habit-del-btn { width: 28px; height: 28px; border-radius: 50%; background: rgba(255,59,48,0.1); color: var(--danger); display: flex; align-items: center; justify-content: center; cursor: pointer; font-weight: bold; flex-shrink: 0; }
-    .habit-day-toggles { display: flex; gap: 4px; justify-content: space-between; }
-    .habit-day-toggle { flex: 1; height: 32px; border-radius: 8px; display: flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 600; color: var(--text-3); background: var(--bg-surface); border: 0.5px solid var(--border); cursor: pointer; transition: all 0.15s; font-family: ui-monospace, monospace;}
-    .habit-day-toggle.active { background: var(--accent); color: #fff; border-color: transparent; }
-
     .cat-settings-row { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; box-sizing: border-box;}
     .bel-del { width: 28px; height: 28px; border-radius: 50%; background: rgba(255,59,48,0.1); color: var(--danger); display: flex; align-items: center; justify-content: center; cursor: pointer; font-weight: bold; flex-shrink: 0;}
 
-    /* ── SLIDE TO HIDE LOGIC ── */
-    .glass-nav-wrap, #quickAddWrap {
-      transition: transform 0.4s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.3s;
-    }
-    body.scrolling-down .glass-nav-wrap,
-    body.scrolling-down #quickAddWrap {
-      transform: translateY(120px) translateZ(0); 
-      opacity: 0;
-      pointer-events: none;
-    }
-
-    body.cn-note-open .glass-nav-wrap,
-    body.cn-note-open #quickAddWrap { display: none !important; }
-
-.cn-md-toolbar {
-  display: flex; 
-  position: sticky; 
-  top: calc(var(--safe-top) + 48px); /* Sits right below the top navigation */
-  z-index: 90; /* Keeps it under the topbar's z-index of 100 */
-  background: var(--bg-canvas);
-  margin: 0 0 16px 0;
-  padding: 12px 0;
-  border-bottom: 0.5px solid var(--border-md);
-  align-items: center;
-  gap: 4px;
-  user-select: none;
-  overflow-x: auto;
-  scrollbar-width: none;
-}
-    .cn-md-toolbar::-webkit-scrollbar { display: none; }
-    
-    .cn-md-divider {
-      width: 1px;
-      height: 18px;
-      background: var(--border);
-      margin: 0 6px;
-      border-radius: 1px;
-    }
-    
-    .cn-md-toolbar button {
-      background: transparent;
-      border: none;
-      border-radius: 8px;
-      width: 32px;
-      height: 32px;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      color: var(--text-3); /* Subtle by default */
-      cursor: pointer;
-      transition: all 0.15s;
-      flex-shrink: 0;
-    }
-    .cn-md-toolbar button:hover { 
-      background: var(--bg-input); 
-      color: var(--text-1); /* Highlights on hover */
-    }
-    .cn-md-toolbar button:active {
-      transform: scale(0.92);
-    }
-    
-    .cn-md-toolbar button svg {
-      width: 16px; height: 16px;
-      stroke: currentColor; fill: none; stroke-width: 2; 
-      stroke-linecap: round; stroke-linejoin: round;
-    }
-
-    /* Only show toolbar on desktop layout */
-    @media (min-width: 768px) {
-      .cn-md-toolbar { display: flex; }
-    }
-
-    .chip.exclude-active {
-  background: var(--text-1);
-  color: var(--bg-canvas);
-  border-color: transparent;
-  text-decoration: line-through;
-  opacity: 0.7;
-}
-/* Show a ≠ prefix via pseudo-element */
-.chip.exclude-active::before {
-  content: '≠ ';
-  font-style: normal;
-  opacity: 0.8;
-}
-
-    /* ══════════════════════════════════════════════════════════════════
-   MISSING CSS COMPONENT STYLES
-══════════════════════════════════════════════════════════════════ */
-
-/* ── BEL TAB ── */
-.bel-item { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 0.5px solid var(--border); }
-.bel-item:last-child { border-bottom: none; }
-.bel-cb { width: 22px; height: 22px; border-radius: 50%; border: 2px solid var(--border-md); cursor: pointer; display: flex; align-items: center; justify-content: center; flex-shrink: 0; transition: all 0.15s; }
-.bel-cb.checked { background: var(--text-3); border-color: transparent; }
-.bel-cb.checked::after { content: ''; width: 6px; height: 10px; border: solid var(--bg-canvas); border-width: 0 2px 2px 0; transform: rotate(45deg) translateY(-1px); }
-.bel-text { flex: 1; font-size: 16px; color: var(--text-1); cursor: text; outline: none; }
-.bel-text.checked { color: var(--text-3); text-decoration: line-through; }
-.bel-del { width: 28px; height: 28px; border-radius: 50%; background: rgba(255,59,48,0.1); color: var(--danger); display: flex; align-items: center; justify-content: center; cursor: pointer; font-weight: bold; flex-shrink: 0; opacity: 0.4; transition: opacity 0.2s; }
-.bel-item:hover .bel-del { opacity: 1; }
-
-/* ── BACKLINKS ── */
-.cn-backlinks-toggle { display: flex; align-items: center; gap: 8px; width: 100%; background: none; border: none; padding: 12px 0; cursor: pointer; text-align: left; border-top: 1px solid var(--border); margin-top: 16px; transition: opacity 0.2s; }
-.cn-backlinks-toggle:hover { opacity: 0.7; }
-.cn-backlinks-arrow { font-size: 10px; color: var(--text-3); transition: transform 0.2s; }
-.cn-backlinks-toggle.open .cn-backlinks-arrow { transform: rotate(90deg); }
-.cn-backlinks-label-text { font-size: 14px; font-weight: 600; color: var(--text-2); flex: 1; }
-.cn-backlinks-count { font-size: 12px; font-weight: 600; color: var(--text-3); background: var(--bg-input); padding: 2px 8px; border-radius: 12px; }
-.cn-backlink-item { display: flex; align-items: flex-start; gap: 12px; padding: 12px; background: var(--bg-surface); border: 0.5px solid var(--border); border-radius: 12px; margin-bottom: 8px; cursor: pointer; transition: background 0.2s; }
-.cn-backlink-item:hover { background: var(--bg-input); }
-.cn-backlink-icon { font-size: 18px; }
-.cn-backlink-title { font-size: 14px; font-weight: 600; color: var(--text-1); margin-bottom: 4px; }
-.cn-backlink-preview { font-size: 13px; color: var(--text-3); line-height: 1.4; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-
-/* ── DASHBOARD / INSIGHTS ── */
-.ins-section { margin-bottom: 32px; }
-.ins-label { font-size: 16px; font-weight: 700; color: var(--text-1); margin-bottom: 12px; }
-.ins-sub { font-size: 12px; font-weight: 500; color: var(--text-3); }
-.ins-empty { font-size: 14px; color: var(--text-3); text-align: center; padding: 24px; border: 1px dashed var(--border); border-radius: 12px; }
-
-/* Affect Calendar */
-.ins-cal-wrap { overflow-x: auto; padding-bottom: 8px; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
-.ins-cal-wrap::-webkit-scrollbar { display: none; }
-.ins-cal-day-labels { display: flex; gap: 4px; margin-bottom: 4px; padding-left: 40px; }
-.ins-cal-day-labels span { width: 14px; font-size: 10px; font-weight: 600; color: var(--text-4); text-align: center; }
-.ins-cal-grid { display: flex; flex-direction: column; gap: 4px; min-width: max-content; }
-.ins-cal-row { display: flex; gap: 4px; align-items: center; }
-.ins-cal-month { font-size: 11px; font-weight: 600; color: var(--text-3); width: 36px; text-align: right; flex-shrink: 0; }
-.ins-cal-cell { width: 14px; height: 14px; border-radius: 3px; border: 0.5px solid rgba(0,0,0,0.05); }
-.ins-cal-cell.future { border-style: dashed; border-color: var(--border); }
-
-/* Affect Scatter & Trend */
-.ins-scatter-wrap { position: relative; width: 100%; max-width: 300px; aspect-ratio: 1; border: 0.5px solid var(--border-md); border-radius: 12px; margin-top: 8px; background: var(--bg-surface); }
-.ins-scatter-axis-h { position: absolute; top: 50%; left: 0; right: 0; height: 0.5px; background: var(--border); }
-.ins-scatter-axis-v { position: absolute; left: 50%; top: 0; bottom: 0; width: 0.5px; background: var(--border); }
-.ins-scatter-point { position: absolute; width: 8px; height: 8px; border-radius: 50%; transform: translate(-50%, -50%); opacity: 0.75; box-shadow: 0 1px 2px rgba(0,0,0,0.1); }
-.ins-trend-wrap { width: 100%; height: 60px; margin-top: 12px; border-bottom: 1px solid var(--border); }
-
-/* Habit Rates */
-.ins-habit-rates { display: flex; flex-direction: column; gap: 12px; }
-.ins-habit-row { display: flex; flex-direction: column; gap: 6px; }
-.ins-habit-info { display: flex; justify-content: space-between; font-size: 13px; font-weight: 500; }
-.ins-habit-name { color: var(--text-1); }
-.ins-habit-pct { color: var(--text-3); font-variant-numeric: tabular-nums; }
-.ins-habit-bar { width: 100%; height: 6px; background: var(--border); border-radius: 3px; overflow: hidden; }
-.ins-habit-bar-fill { height: 100%; border-radius: 3px; transition: width 0.3s ease; }
-    body.cn-note-open #quickAddWrap { display: none !important; }
-
-    /* ── DESKTOP RESPONSIVENESS (macOS Style Dock) ── */
-    @media (min-width: 768px) {
-      body { padding-left: 120px;} /* Room for left dock */
-      .header {
-        padding: calc(var(--safe-top) + 20px) 0px 8px;
-        background: var(--bg-canvas); z-index: 10;
-        flex-shrink: 0;
-      }
-
-      #cnEditorInner { display: none; }
-
-      body.cn-note-open .glass-nav-wrap,
-      body.cn-note-open #quickAddWrap { display: flex !important; }
-      
-      .glass-nav-wrap {
-        bottom: 0; top: 0; left: 24px; width: auto; align-items: center;
-      }
-      .glass-panel {
-        width: 72px; height: auto; flex-direction: column; padding: 12px; border-radius: 40px;
-      }
-     .nav-slot { width: 100%; height: 52px; }
-      .nav-btn {
-        position: relative;
-        width: 44px; height: 44px;
-        min-width: 44px;
-        align-self: center;
-        transform: none;
-        color: var(--text-3);
-      }
-      .nav-btn:hover { background: rgba(0,0,0,0.06); color: var(--text-1); }
-      [data-theme="dark"] .nav-btn:hover { background: rgba(255,255,255,0.06); }
-      .nav-btn.active {
-        position: relative;
-        width: 48px; height: 48px;
-        min-width: 48px; min-height: 48px;
-        transform: translateX(14px) rotate(3deg);
-        box-shadow: 0 8px 20px rgba(0,0,0,0.2);
-      }
-      .nav-btn.active:active { transform: translateX(14px) scale(0.9) rotate(3deg); }
-      .nav-btn svg { width: 22px; height: 22px; }
-      .nav-btn.active svg { width: 26px; height: 26px; }
-      .nav-dot { display: none; }
-
-      .header { background: transparent; }
-      .scroll-container { padding-bottom: 40px; }
-      
-      /* Desktop Quick Add Pill */
-      #quickAddWrap { bottom: 32px; left: 120px; }
-      
-      /* Desktop Split Notes */
-      .notes-split { flex-direction: row; transition: all 0.3s ease; }
-      .notes-split.focus-mode #cnListView { display: none; }
-      #cnFocusToggle { display: flex !important; }
-      #cnListView { width: 380px; flex: none; border-right: 0.5px solid var(--border); padding-bottom: 0;}
-      #cnDetailView { position: static; flex: 1; z-index: auto; border-radius: 24px 0 0 0; box-shadow: -4px 0 24px rgba(0,0,0,0.03); display: flex !important; overflow: hidden; }
-      #cnEditorInner { overflow: hidden; }
-      #cnDetailView.cn-no-note { opacity: 1; pointer-events: auto; }
-      
-      .cn-detail-topbar { padding: 24px 100px 0px; }
-      .cn-editor-body { padding: 0px 60px 60px; max-width: 1000px; overflow-y: auto; }
-      .cn-detail-title-input { font-size: 40px; margin-top: 0; margin-bottom: 16px; letter-spacing: -0.04em; }
-      .cn-back-btn { display: none; } /* No back button needed on split view */
-      
-      /* Desktop Sheet fixed to survive JS transform overwrites */
-      .sheet { left: 50%; right: auto; margin-left: -240px; width: 480px; transform: translateY(100%); }
-      .sheet.open { transform: translateY(0) !important; }
-
-      /* Add to the @media (min-width: 768px) block: */
-      .filter-scroll {
-        flex-wrap: nowrap;        /* prevent wrapping on desktop */
-        overflow-x: auto;
-        -webkit-overflow-scrolling: touch;
-        scrollbar-width: none;
-        padding-bottom: 4px;
-      }
-      .filter-scroll::-webkit-scrollbar { display: none; }
-
-      .cn-md-toolbar { 
-    position: sticky;
-    top: 0; /* Sticks to the top of the scrolling container */
-    bottom: auto; /* Kills the mobile fixed bottom */
-    left: auto;
-    right: auto;
-    background: var(--bg-canvas);
-    margin: 0 0 16px 0;
-    padding: 16px 0 12px;
-    border-top: none;
-    border-bottom: 0.5px solid var(--border-md);
-    box-shadow: none; /* Kills the mobile shadow */
-    z-index: 100;
-  }
-
-      /* Disable Slide-to-Hide on Desktop */
-      body.scrolling-down .glass-nav-wrap,
-      body.scrolling-down #quickAddWrap {
-        transform: none;
-        opacity: 1;
-        pointer-events: auto;
-      }
-    }
   </style>
   <link rel="stylesheet" href="desktop-shell.css">
 </head>
-
 <body>
-
-<div class="sync-bar" id="syncBar" style="display:none;">
-  <div class="sync-dot"></div><span id="syncMsg"></span>
-</div>
-
-<div class="toast" id="toast" style="position:fixed;top:20px;left:50%;transform:translateX(-50%);background:var(--text-1);color:var(--bg-canvas);padding:8px 16px;border-radius:20px;font-size:14px;font-weight:600;opacity:0;z-index:999;transition:opacity 0.2s;"></div>
-
-<div id="tasksView" class="app-view active">
-  <div class="header content-centerer hide-in-reflect hide-in-notes hide-in-bel">
-    <div class="header-top">
-      <div class="app-title" id="secretBelTrigger">Tasks</div>
-      <div class="header-actions" id="tasksListHeaderActions" style="display:flex;gap:8px;">
-        <button class="icon-btn" id="searchBtn"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg></button>
-        <button class="icon-btn" id="refreshBtn" title="Sync with Gist"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"></polyline><polyline points="1 20 1 14 7 14"></polyline><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"></path></svg></button>
-        <button class="icon-btn" id="settingsBtn"><svg viewBox="0 0 24 24" stroke-linejoin="round"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1h.09a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path></svg></button>
-      </div>
-    </div>
-    <div class="search-wrap" id="searchWrap">
-      <input class="search-input" id="searchInput" type="search" placeholder="Search tasks…">
-    </div>
-    <div class="filter-scroll" id="filterRow">
-      <div class="chip active" data-filter="all">All</div>
-      <div class="chip" data-filter="manuscript">Manuscript</div>
-      <div class="chip" data-filter="lab">Lab Ops</div>
-      <div class="chip" data-filter="phd">PhD</div>
-      <div class="chip" data-filter="blocked">Blocked</div>
-      <div class="chip" data-filter="archive">Archive</div>
-    </div>
-  </div>
-
-  <div class="scroll-container">
-    <div class="content-centerer">
-      <div id="taskList" class="hide-in-reflect hide-in-notes hide-in-bel"></div>
-    </div>
-  </div>
-
-  <div class="quick-add-wrap hide-in-reflect hide-in-notes hide-in-bel" id="quickAddWrap">
-    <div class="quick-add-row">
-      <button id="quickAddFullBtn" class="quick-add-btn-trigger">
-        <svg viewBox="0 0 24 24" fill="none"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+  <nav class="glass-nav-wrap" aria-label="Task views">
+    <div class="glass-panel">
+      <button type="button" class="nav-btn" data-view="finished">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m8 12 2.5 2.5L16 9"/></svg>
+        <span>Finished</span>
       </button>
-      <input class="quick-add-input" id="quickAddInput" type="text" placeholder="I need to..." autocapitalize="sentences">
-    </div>
-  </div>
-</div>
-
-<div id="reflectView" class="app-view">
-  <div class="header content-centerer">
-    <div class="header-top"><div class="app-title">Reflect</div></div>
-  </div>
-  <div class="scroll-container"><div class="content-centerer">
-    
-    <div class="reflect-card" style="margin-bottom: 16px;">
-      <div class="reflect-card-label">Daily Prompt</div>
-      <div id="dDailyPromptText" style="font-size: 18px; font-weight: 500; color: var(--text-1); font-style: italic; line-height: 1.4;">
-        </div>
-    </div>
-    <div class="reflect-desktop-grid">
-      <div class="reflect-card">
-        <div class="reflect-card-label">
-          <span>How are you feeling?</span>
-          <span id="dAffectStatus" style="text-transform:none; letter-spacing:0; color:var(--text-3); font-weight:500;"></span>
-        </div>
-        <div class="affect-grid-wrap">
-          <div style="position:relative; flex-shrink:0;">
-            <div class="affect-axis-label affect-y-top">wired</div>
-            <div class="affect-axis-label affect-y-bot">calm</div>
-            <div class="affect-axis-label affect-x-left">rough</div>
-            <div class="affect-axis-label affect-x-right">good</div>
-            <div class="affect-grid" id="dAffectGrid">
-              <div class="affect-grid-bg"></div>
-              <div class="affect-crosshair-h"></div>
-              <div class="affect-crosshair-v"></div>
-              <div class="affect-dot" id="dAffectDot" style="display:none;"></div>
-            </div>
-          </div>
-          <div class="affect-right">
-            <div id="dAffectLogCount" style="display:none; font-size:12px; color:var(--text-3); font-weight:500; margin-bottom:8px;"></div>
-            <div id="dAffectHistory" style="display:flex; gap:6px; flex-wrap:wrap; margin-bottom:12px;"></div>
-            <div id="dAffectContextRow" style="display:flex; gap:6px; flex-wrap:wrap;">
-              <div class="affect-ctx-chip" data-ctx="work">work</div>
-              <div class="affect-ctx-chip" data-ctx="writing">writing</div>
-              <div class="affect-ctx-chip" data-ctx="social">social</div>
-              <div class="affect-ctx-chip" data-ctx="rest">rest</div>
-              <div class="affect-ctx-chip" data-ctx="exercise">exercise</div>
-              <div class="affect-ctx-chip" data-ctx="lab">lab</div>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <div class="reflect-card">
-        <div class="reflect-card-label">Habits</div>
-        <div style="display:flex; gap:4px; justify-content:flex-end; margin-bottom:8px;" id="dHabitDayLabels"></div>
-        <div id="dHabitRows"></div>
-      </div>
-    </div>
-
-    <details class="reflect-card" style="margin-top:16px;">
-      <summary style="list-style:none; display:flex; align-items:center; cursor:pointer;" class="reflect-card-label">
-        <span>Insights</span>
-        <span class="ins-chevron" style="margin-left:auto;">▸</span>
-      </summary>
-      <div id="dInsightsContent" style="margin-top:16px;"></div>
-    </details>
-    
-  </div></div>
-</div>
-
-<div id="confNotesView" class="app-view">
-  <div class="notes-split">
-    <div id="cnListView" style="padding-left: 0; padding-right: 0;">
-      <div class="header" style="position: sticky; top: 0; z-index: 20;">
-        <div class="header-top">
-          <div class="app-title">Notes</div>
-          <div style="display: flex; gap: 8px;">
-            <button class="icon-btn" id="cnSearchBtn"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg></button>
-            <button class="icon-btn" id="cnNewBtn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg></button>
-          </div>
-        </div>
-        <div id="cnSearchWrap" class="search-wrap"><input class="search-input" id="cnSearchInput" type="search" placeholder="Search notes…"></div>
-        <div class="filter-scroll" id="cnFilterRow"></div>
-      </div>
-      
-      <div id="cnNotesList" style="padding: 0 20px;"></div>
-    </div>
-
-    <div id="cnDetailView" class="cn-no-note">
-      <div class="cn-detail-topbar">
-        <button class="cn-back-btn" id="cnBackBtn">
-          <svg viewBox="0 0 24 24"><polyline points="15 18 9 12 15 6"/></svg> Back
-        </button>
-        <span class="cn-detail-topbar-title" id="cnDetailTitle">Note</span>
-        <div style="margin-left:auto; display:flex; gap:6px;">
-         <button class="icon-btn" id="cnFocusToggle" style="display:none; border-color:transparent;" title="Toggle Focus Mode"><svg viewBox="0 0 24 24"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg></button>
-          <button class="icon-btn" id="cnPinBtn" style="border-color:transparent;" title="Pin Note">
-            <svg viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <line x1="12" y1="17" x2="12" y2="22"></line>
-              <path d="M5 17h14v-1.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 11.2V6a3 3 0 0 0-3-3 3 3 0 0 0-3 3v5.2a2 2 0 0 1-1.11 1.35l-1.78.9A2 2 0 0 0 5 15.24Z"></path>
-            </svg>
-          </button>
-          <button class="icon-btn" id="cnMdToggle" style="font-size:12px; font-weight:600; width:auto; padding:0 12px; border-radius:16px;">Preview</button>
-          <button class="icon-btn" id="cnMonoToggle" style="font-size:12px; font-weight:600; width:auto; padding:0 12px; border-radius:16px;">Mono</button>
-          <button class="icon-btn" id="cnDeleteBtn" style="border-color:transparent; color:var(--danger);"><svg viewBox="0 0 24 24"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 01-2 2H8a2 2 0 01-2-2L5 6"/></svg></button>
-        </div>
-      </div>
-
-      <div id="cnDetailEmpty">
-         <svg viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
-         <span>Select a note or press N to create one</span>
-      </div>
-
-      <div id="cnEditorInner">
-      <div class="cn-editor-body">
-        <input class="cn-detail-title-input" id="cnTitleInput" type="text" placeholder="Title…">
-        
-        <button id="cnPropsTriggerBtn" style="display:inline-flex; align-items:center; gap:6px; padding:6px 12px; border-radius:12px; background:var(--bg-input); border:none; color:var(--text-2); font-size:13px; font-weight:600; cursor:pointer; margin-bottom:24px; transition: all 0.2s;">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1h.09a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path></svg>
-          <span id="cnPropsTriggerLabel">Note · 0 tags</span>
-        </button>
-        
-        <div class="cn-editor-divider"></div>
-        <div class="cn-md-toolbar" id="cnMdToolbar">
-          <button data-md="bold" title="Bold (Cmd+B)"><svg viewBox="0 0 24 24"><path d="M6 4h8a4 4 0 0 1 4 4 4 4 0 0 1-4 4H6z"/><path d="M6 12h9a4 4 0 0 1 4 4 4 4 0 0 1-4 4H6z"/></svg></button>
-          <button data-md="italic" title="Italic (Cmd+I)"><svg viewBox="0 0 24 24"><line x1="19" y1="4" x2="10" y2="4"/><line x1="14" y1="20" x2="5" y2="20"/><line x1="15" y1="4" x2="9" y2="20"/></svg></button>
-          <button data-md="strike" title="Strikethrough"><svg viewBox="0 0 24 24"><path d="M16 4H9a3 3 0 0 0-2.83 4"/><path d="M14 12a4 4 0 0 1 0 8H6"/><line x1="4" y1="12" x2="20" y2="12"/></svg></button>
-          
-          <div class="cn-md-divider"></div>
-          
-          <button data-md="h1" title="Heading 1" style="font-weight:800; font-size:13px; color:currentColor;">H1</button>
-          <button data-md="h2" title="Heading 2" style="font-weight:700; font-size:12px; color:currentColor;">H2</button>
-          
-          <div class="cn-md-divider"></div>
-          
-          <button data-md="bullet" title="Bullet List"><svg viewBox="0 0 24 24"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg></button>
-          <button data-md="number" title="Numbered List"><svg viewBox="0 0 24 24"><line x1="10" y1="6" x2="21" y2="6"/><line x1="10" y1="12" x2="21" y2="12"/><line x1="10" y1="18" x2="21" y2="18"/><path d="M4 6h1v4"/><path d="M4 10h2"/><path d="M6 18H4c0-1 2-2 2-3s-1-1.5-2-1"/></svg></button>
-          <button data-md="task" title="Task List"><svg viewBox="0 0 24 24"><polyline points="9 11 12 14 22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg></button>
-          <button data-md="quote" title="Quote"><svg viewBox="0 0 24 24"><path d="M3 21c3 0 7-1 7-8V5c0-1.25-.756-2.017-2-2H4c-1.25 0-2 .75-2 1.972V11c0 1.25.75 2 2 2 1 0 1.5.5 1.5 1.5L5 15c0 1.5.5 4-2 6zm10 0c3 0 7-1 7-8V5c0-1.25-.756-2.017-2-2h-4c-1.25 0-2 .75-2 1.972V11c0 1.25.75 2 2 2 1 0 1.5.5 1.5 1.5L15 15c0 1.5.5 4-2 6z"/></svg></button>
-          
-          <div class="cn-md-divider"></div>
-          
-          <button data-md="code" title="Inline Code"><svg viewBox="0 0 24 24"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg></button>
-          <button data-md="link" title="Link"><svg viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg></button>
-          <button data-md="image" title="Image"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg></button>
-          <button data-md="hr" title="Divider Line"><svg viewBox="0 0 24 24"><line x1="4" y1="12" x2="20" y2="12"/></svg></button>
-        </div>
-        <textarea class="cn-detail-body-input" id="cnBodyInput" placeholder="Write something…"></textarea>
-        <div class="cn-md-preview" id="cnMdPreview" style="display:none;"></div>
-
-        <div id="cnAutocompleteMenu" class="cn-ac-dropdown"></div>
-        
-        <div class="cn-detail-meta" id="cnDetailMeta" style="margin-top:24px; font-size:12px; color:var(--text-4); font-weight:500;"></div>
-        <div id="cnBacklinksDrawer" style="margin-top:24px;"></div>
-      </div>
-    </div>
-      </div>
-  </div>
-</div>
-
-<div id="belView" class="app-view">
-  <div class="header content-centerer">
-    <div class="header-top">
-      <div class="app-title">Bel ♡</div>
-      <button class="icon-btn" id="closeBelBtn"><svg viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
-    </div>
-  </div>
-  <div class="scroll-container">
-    
-    <div class="content-centerer" id="belContent">
-      
-      <div class="bel-section">
-        <div id="belTimeCount" style="font-size: 24px; font-weight: bold;">--</div>
-        <div id="belNextAnniv" style="color: var(--text-3); margin-bottom: 8px;">Tap Edit Date below to start</div>
-        <button id="editBelDateBtn" class="sheet-btn primary" style="width: auto; padding: 4px 12px; font-size: 12px;">Edit Date</button>
-        
-        <div id="belDateEditWrap" style="display: none; gap: 8px; margin-top: 8px;">
-          <input class="input" id="belAnnivInput" type="date" style="margin: 0;">
-          <button class="sheet-btn primary" id="saveBelDateBtn" style="margin: 0; width: auto;">Save</button>
-        </div>
-      </div>
-
-      <div class="bel-section" style="margin-top: 24px;">
-        <div class="sec-title" style="font-size: 18px; font-weight: 700; margin-bottom: 8px;">Favorites</div>
-        <div id="belFavs" contenteditable="true" style="min-height: 50px; border: 1px dashed var(--border); padding: 8px; border-radius: 8px; outline: none;"></div>
-      </div>
-
-      <div class="bel-section" style="margin-top: 24px;">
-        <div class="sec-title" style="font-size: 18px; font-weight: 700; margin-bottom: 8px;">Love Notes</div>
-        <div id="belLove" contenteditable="true" style="min-height: 50px; border: 1px dashed var(--border); padding: 8px; border-radius: 8px; outline: none;"></div>
-      </div>
-
-      <div class="bel-section" style="margin-top: 24px;">
-        <div class="sec-title" style="font-size: 18px; font-weight: 700; margin-bottom: 8px;">Gift Ideas</div>
-        <div style="display: flex; gap: 8px; margin-bottom: 12px;">
-          <input class="input" id="belGiftInput" type="text" placeholder="New gift idea..." style="margin: 0;">
-          <button class="sheet-btn primary" id="belGiftAddBtn" style="margin: 0; width: auto; padding: 0 16px;">Add</button>
-        </div>
-        <div id="belGiftsList"></div>
-      </div>
-
-      <div class="bel-section" style="margin-top: 24px; margin-bottom: 40px;">
-        <div class="sec-title" style="font-size: 18px; font-weight: 700; margin-bottom: 8px;">Date Ideas</div>
-        <div style="display: flex; gap: 8px; margin-bottom: 12px;">
-          <input class="input" id="belDateInput" type="text" placeholder="New date idea..." style="margin: 0;">
-          <button class="sheet-btn primary" id="belDateAddBtn" style="margin: 0; width: auto; padding: 0 16px;">Add</button>
-        </div>
-        <div id="belDatesList"></div>
-      </div>
-
-    </div>
-    </div>
-</div>
-
-<div class="glass-nav-wrap">
-  <nav class="glass-panel">
-
-    <div class="nav-slot">
-      <button class="nav-btn tab-btn" id="tabReflect" data-tab="reflect">
-        <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 8v4l3 3"/></svg>
-      </button>
-      <div class="nav-dot"></div>
-    </div>
-
-    <div class="nav-slot">
-      <button class="nav-btn tab-btn active" id="tabTasks" data-tab="tasks">
+      <button type="button" class="nav-btn active" data-view="today" aria-current="page">
         <svg viewBox="0 0 24 24"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 01-2 2H5a2 2 0 01-2-2V5a2 2 0 012-2h11"/></svg>
+        <span>Today</span>
       </button>
-      <div class="nav-dot"></div>
-    </div>
-
-    <div class="nav-slot">
-      <button class="nav-btn tab-btn" id="tabNotes" data-tab="notes">
-        <svg viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
-      </button>
-      <div class="nav-dot"></div>
-    </div>
-
-    <div class="dock-bottom-actions">
-      <button class="dock-icon-btn" id="dockSettingsBtn" title="Settings">
-        <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1h.09a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path></svg>
+      <button type="button" class="nav-btn" data-view="upcoming">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+        <span>Upcoming</span>
       </button>
     </div>
-
   </nav>
-</div>
 
-<div class="overlay" id="overlay"></div>
-
-<div class="overlay" id="cnPinOverlay" style="display:none; z-index:300; flex-direction:column; align-items:center; justify-content:center;">
-  <div style="background:var(--bg-surface); padding:24px; border-radius:24px; width:300px; box-shadow:0 22px 48px -12px rgba(0,0,0,0.4); border:0.5px solid var(--border);">
-    <div style="font-size:18px; font-weight:700; margin-bottom:8px; text-align:center;">Note Locked</div>
-    <div id="cnPinError" style="color:var(--danger); font-size:13px; text-align:center; margin-bottom:12px; height:16px;"></div>
-    <input id="cnPinInputField" type="password" inputmode="numeric" class="input" placeholder="••••" style="text-align:center; font-size:24px; letter-spacing:8px; margin-bottom:16px; font-family:ui-monospace, monospace;">
-    <div style="display:flex; gap:8px;">
-      <button id="cnPinCancel" class="sheet-btn" style="margin:0; background:var(--bg-canvas);">Cancel</button>
-      <button id="cnPinSubmit" class="sheet-btn primary" style="margin:0;">Unlock</button>
+  <main id="tasksView" data-view="today">
+    <header class="header content-centerer">
+      <div class="header-top">
+        <h1 class="app-title" id="viewTitle">Today</h1>
+        <div class="header-actions">
+          <button type="button" class="icon-btn" id="filterBtn" aria-label="Filter by category" aria-expanded="false" title="Filter by category">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M7 12h10m-7 5h4"/></svg>
+          </button>
+        <button class="icon-btn" id="searchBtn" aria-label="Search tasks" aria-expanded="false"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg></button>
+        <button class="icon-btn" id="refreshBtn" title="Sync with Gist" aria-label="Sync with Gist"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"></polyline><polyline points="1 20 1 14 7 14"></polyline><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"></path></svg></button>
+        <button class="icon-btn" id="settingsBtn" aria-label="Settings"><svg viewBox="0 0 24 24" stroke-linejoin="round"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1h.09a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path></svg></button>
+        </div>
+      </div>
+      <div class="search-wrap" id="searchWrap">
+        <input class="search-input" id="searchInput" type="search" placeholder="Search tasks…" aria-label="Search tasks">
+      </div>
+      <div id="filterSummary" class="filter-summary" hidden>
+        <span id="filterLabel"></span><button type="button" class="text-button" id="resetFilters">Reset</button>
+      </div>
+      <div class="filter-scroll" id="filterRow" hidden aria-label="Categories to hide"></div>
+    </header>
+    <div class="scroll-container" id="taskScroll">
+      <div id="taskList" class="content-centerer"></div>
     </div>
-  </div>
-</div>
+    <div id="quickAddWrap">
+      <form class="quick-add-row" id="quickAddForm">
+        <button type="button" id="quickAddFullBtn" class="quick-add-btn-trigger" aria-label="Open task editor" title="Open task editor">
+          <svg viewBox="0 0 24 24" fill="none"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+        </button>
+        <input class="quick-add-input" id="quickAddInput" type="text" placeholder="I need to…" aria-label="Add a task for today" autocapitalize="sentences" enterkeyhint="done" required>
+      </form>
+    </div>
+  </main>
 
-<div class="sheet" id="notePropsSheet">
-  <div class="handle"></div>
-  <div style="display:flex; justify-content:space-between; margin-bottom:16px;">
-    <div class="sheet-title" style="margin:0;">Note Properties</div>
-    <div id="closeNotePropsBtn" class="icon-btn" style="width:28px; height:28px;"><svg viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></div>
-  </div>
-  
-  <div class="sheet-label">Type</div>
-  <div id="cnTypeRow" class="cn-type-row"></div>
+  <div class="sync-bar" id="syncBar" role="status"><span id="syncMsg"></span></div>
+  <div class="toast" id="toast"><span id="toastMessage" role="status"></span><button type="button" id="undoBtn" hidden>Undo</button></div>
+  <div class="overlay" id="overlay" hidden></div>
 
-  <div class="sheet-label" style="margin-top:24px; display:flex; justify-content:space-between; align-items:center;">
-    Folder
-    <button id="cnNewFolderBtn" style="background:none; border:none; color:var(--accent); font-weight:600; cursor:pointer; padding:0;">+ New</button>
-  </div>
-  <div id="cnFolderRow" class="cn-tag-row"></div>
-  
-  <div id="cnIdeaStatusRow" class="cn-idea-status-row" style="display:none; margin-top: 16px;"></div>
-  <input class="cn-url-input" id="cnUrlInput" type="url" placeholder="URL or DOI…" style="display:none; margin-top:16px;">
+  <section class="sheet" id="addSheet" role="dialog" aria-modal="true" aria-labelledby="addSheetTitle" inert>
+    <div class="handle" aria-hidden="true"></div>
+    <div class="sheet-heading">
+      <h2 class="sheet-title" id="addSheetTitle">New task</h2>
+      <button type="button" id="closeAddSheet" class="icon-btn" aria-label="Close task editor"><svg viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
+    </div>
+    <form id="taskForm">
+      <input class="input" id="taskTitleInput" type="text" placeholder="What needs doing…" aria-label="Task title" required>
+      <label class="editor-option"><input id="highPriority" type="checkbox"> High priority</label>
+      <details id="taskDetails">
+        <summary>Task details</summary>
+        <label class="sheet-label" for="taskDueInput">Due date</label>
+        <input class="input" id="taskDueInput" type="date">
+        <div class="sheet-label">Categories</div>
+        <div class="chip-row" id="catRow"></div>
+        <label class="sheet-label" for="taskNoteInput">Note</label>
+        <textarea class="input" id="taskNoteInput" placeholder="Context or links…" rows="3"></textarea>
+        <label class="sheet-label" for="recurFrequency">Repeat</label>
+        <select id="recurFrequency" class="input">
+          <option value="">None</option><option value="daily">Daily</option><option value="weekly">Weekly</option><option value="monthly">Monthly</option>
+        </select>
+        <label class="editor-option" id="recurIntervalWrap" hidden>
+          Every <input class="input" id="recurInterval" type="number" min="1" value="1" aria-label="Repeat interval"> <span id="recurUnitLabel"></span>
+        </label>
+      </details>
+      <button type="submit" class="sheet-btn primary" id="saveTaskBtn">Add Task</button>
+      <button type="button" class="sheet-btn danger" id="deleteTaskBtn" hidden>Delete Task</button>
+      <button type="button" class="sheet-btn" id="mobileMoveBtn" hidden></button>
+    </form>
+  </section>
 
-  <div class="sheet-label" style="margin-top: 24px; display:flex; justify-content:space-between; align-items:center;">
-    Privacy
-    <button id="cnPropLockToggle" class="s-chip" style="margin:0; display:inline-flex; align-items:center;">
-      <svg viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="width:14px;height:14px;margin-right:4px;"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect><path d="M7 11V7a5 5 0 0 1 9.9-1"></path></svg>
-      Unlocked
-    </button>
-  </div>
-</div>
-
-<div class="sheet" id="addSheet">
-  <div class="handle"></div>
-  <div style="display:flex; justify-content:space-between; margin-bottom:16px;">
-    <div class="sheet-title" id="addSheetTitle" style="margin:0;">New Task</div>
-    <div id="closeAddSheet" class="icon-btn" style="width:28px; height:28px;"><svg viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></div>
-  </div>
-
-  <input class="input" id="taskTitleInput" type="text" placeholder="What needs doing…" style="font-size:18px; font-weight:600;">
-  
-  <div class="sheet-label" style="display:flex; justify-content:space-between;">Note <span id="monoToggle" style="color:var(--accent); cursor:pointer; font-size:11px;">mono</span></div>
-  <textarea class="input" id="taskNoteInput" placeholder="Context, blockers, links…" rows="3" style="resize:none;"></textarea>
-
-  <div class="sheet-label" style="display:flex; justify-content:space-between;">Due Date <div id="pinTodayChip" class="s-chip" style="font-size:11px; padding:2px 8px; display:inline-flex; align-items:center; gap:4px;"><svg viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="width:12px;height:12px;"><line x1="12" y1="17" x2="12" y2="22"></line><path d="M5 17h14v-1.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 11.2V6a3 3 0 0 0-3-3 3 3 0 0 0-3 3v5.2a2 2 0 0 1-1.11 1.35l-1.78.9A2 2 0 0 0 5 15.24Z"></path></svg>Pin to Today</div></div>
-  <input class="input" id="taskDueInput" type="date">
-
-  <div class="sheet-label">Repeat</div>
-  <div class="chip-row" id="recurRow">
-    <div class="s-chip active" data-val="none">None</div>
-    <div class="s-chip" data-val="daily">Daily</div>
-    <div class="s-chip" data-val="weekly">Weekly</div>
-    <div class="s-chip" data-val="monthly">Monthly</div>
-  </div>
-  <div id="recurIntervalWrap" style="display:none; align-items:center; gap:8px; margin-top:8px;">
-    <span style="font-size:13px; color:var(--text-3);">Every</span>
-    <input class="input" id="recurInterval" type="number" min="1" value="1" style="width:72px; margin:0;">
-    <span id="recurUnitLabel" style="font-size:13px; color:var(--text-3);"></span>
-  </div>
-
-  <div class="sheet-label">Categories</div>
-  <div class="chip-row" id="catRow"></div>
-
-  <div class="sheet-label">Status</div>
-  <div class="chip-row" id="statusRow">
-    <div class="s-chip active" data-val="active">Active</div>
-    <div class="s-chip" data-val="waiting">Waiting on</div>
-    <div class="s-chip" data-val="blocked">Blocked</div>
-  </div>
-
-  <div class="sheet-label">Priority</div>
-  <div class="chip-row" id="priRow">
-    <div class="s-chip" data-val="hi">High</div><div class="s-chip active" data-val="md">Med</div><div class="s-chip" data-val="lo">Low</div>
-  </div>
-
-  <button class="sheet-btn primary" id="saveTaskBtn">Save Task</button>
-  <button class="sheet-btn danger" id="deleteTaskBtn" style="display:none;">Delete Task</button>
-</div>
-
-<div class="sheet" id="settingsSheet">
-  <div class="handle"></div>
-  <div style="display:flex; justify-content:space-between; margin-bottom:16px;">
-    <div class="sheet-title" style="margin:0;">Settings</div>
-    <div id="closeSettingsSheet" class="icon-btn" style="width:28px; height:28px;"><svg viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></div>
-  </div>
-  
-  <div class="sheet-label">Theme</div>
-  <div style="display:flex; gap:12px; margin-bottom:24px;">
-    <div class="theme-swatch" data-theme="light" style="width:60px; height:40px; border-radius:8px; background:#fff; border:2px solid var(--border); cursor:pointer;"></div>
-    <div class="theme-swatch" data-theme="dark" style="width:60px; height:40px; border-radius:8px; background:#1c1c1e; border:2px solid var(--border); cursor:pointer;"></div>
-  </div>
-
+  <section class="sheet" id="settingsSheet" role="dialog" aria-modal="true" aria-labelledby="settingsTitle" inert>
+    <div class="handle" aria-hidden="true"></div>
+    <div class="sheet-heading">
+      <h2 class="sheet-title" id="settingsTitle">Settings</h2>
+      <button type="button" id="closeSettingsSheet" class="icon-btn" aria-label="Close settings"><svg viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
+    </div>
+    <div class="sheet-label">Theme</div>
+    <div class="chip-row">
+      <button type="button" class="s-chip theme-swatch" data-theme="light" aria-pressed="false">Light</button>
+      <button type="button" class="s-chip theme-swatch" data-theme="dark" aria-pressed="false">Dark</button>
+    </div>
   <div class="sheet-label">GitHub Sync</div>
-  <input class="input" id="ghGistId" type="text" placeholder="Gist ID" autocapitalize="none" autocorrect="off">
-<input class="input" id="ghToken" type="password" placeholder="Personal Access Token">
+  <input class="input" id="ghGistId" aria-label="Gist ID" type="text" placeholder="Gist ID" autocapitalize="none" autocorrect="off">
+<input class="input" id="ghToken" aria-label="Personal access token" type="password" placeholder="Personal Access Token" autocomplete="off">
   <button class="sheet-btn primary" id="saveSettingsBtn">Save &amp; Test Connection</button>
 
-  <div class="sheet-label" style="margin-top:32px;">Notes PIN</div>
-  <div style="display:flex; gap:8px;">
-    <input class="input" id="pinInput" type="password" inputmode="numeric" placeholder="New PIN…" style="margin:0;">
-    <button class="sheet-btn primary" id="setPinBtn" style="margin:0; width:auto; padding:0 24px;">Set</button>
-    <button class="sheet-btn danger" id="clearPinBtn" style="margin:0; width:auto; padding:0 24px; display:none;">Clear</button>
-  </div>
-  
+    <p id="ghStatusText" class="connection-status" role="status"></p>
   <div class="sheet-label" style="margin-top:32px; display:flex; justify-content:space-between; align-items:center;">
     Categories
     <button id="addCatBtn" style="background:none; border:none; color:var(--accent); font-weight:600; cursor:pointer; padding:0;">+ Add</button>
@@ -1367,133 +428,7 @@
   <div id="catSettingsList" style="display:flex; flex-direction:column; gap:8px;"></div>
   <button id="saveCatsBtn" class="sheet-btn primary" style="margin-top:12px; padding:12px; background:var(--bg-canvas); color:var(--text-1); border:0.5px solid var(--border);">Save Categories</button>
   
-  <div class="sheet-label" style="margin-top:24px; display:flex; justify-content:space-between; align-items:center;">
-    Habits
-    <button id="addHabitBtn" style="background:none; border:none; color:var(--accent); font-weight:600; cursor:pointer; padding:0;">+ Add</button>
-  </div>
-  <div id="habitSettingsList" style="display:flex; flex-direction:column; gap:8px;"></div>
-  <button id="saveHabitsBtn" class="sheet-btn primary" style="margin-top:12px; padding:12px; background:var(--bg-canvas); color:var(--text-1); border:0.5px solid var(--border);">Save Habits</button>
-
-  <div class="sheet-label" style="margin-top:24px; display:flex; justify-content:space-between; align-items:center;">
-    Note Folders
-    <button id="addFolderBtn" style="background:none; border:none; color:var(--accent); font-weight:600; cursor:pointer; padding:0;">+ Add</button>
-  </div>
-  <div id="folderSettingsList" style="display:flex; flex-direction:column; gap:8px;"></div>
-  <div style="display:none;">
-    <button id="exportBtn"></button>
-    <button id="importBtn"></button>
-    <input type="file" id="importInput">
-  </div>
-  
-  <div id="ghStatusDot" style="display:none;"></div><div id="ghStatusText" style="display:none;"></div>
-</div>
-
-<script>
-  // Slide-to-hide nav logic
-  document.addEventListener('DOMContentLoaded', () => {
-    const scrollContainers = document.querySelectorAll('.scroll-container, #cnListView, .cn-editor-body, #cnDetailView');
-    let lastScrollY = 0;
-
-    scrollContainers.forEach(container => {
-      container.addEventListener('scroll', (e) => {
-        const currentY = e.target.scrollTop;
-        if (currentY > lastScrollY && currentY > 50) {
-          document.body.classList.add('scrolling-down');
-        } else if (currentY < lastScrollY || currentY <= 50) {
-          document.body.classList.remove('scrolling-down');
-        }
-        lastScrollY = currentY;
-      }, { passive: true });
-    });
-  });
-</script>
-
-  <script>
-  // 1. IOS SAFARI VIEWPORT HEIGHT FIX (Ported from Shelf)
-  function setViewportHeight() {
-  const vh = navigator.standalone 
-    ? screen.height * 0.01 
-    : window.innerHeight * 0.01;
-  document.documentElement.style.setProperty('--vh', `${vh}px`);
-}
-  window.addEventListener('resize', setViewportHeight);
-  setViewportHeight();
-
-  document.addEventListener('focusout', function(e) {
-    if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') {
-      setTimeout(() => { window.scrollTo(0, 0); document.body.scrollTop = 0; setViewportHeight(); }, 50);
-    }
-  });
-
-  // 2. Slide-to-hide nav logic
-  document.addEventListener('DOMContentLoaded', () => {
-    const scrollContainers = document.querySelectorAll('.scroll-container, #cnListView, .cn-editor-body, #cnDetailView');
-    let lastScrollY = 0;
-
-    scrollContainers.forEach(container => {
-      container.addEventListener('scroll', (e) => {
-        const currentY = e.target.scrollTop;
-        if (currentY > lastScrollY && currentY > 50) {
-          document.body.classList.add('scrolling-down');
-        } else if (currentY < lastScrollY || currentY <= 50) {
-          document.body.classList.remove('scrolling-down');
-        }
-        lastScrollY = currentY;
-      }, { passive: true });
-    });
-  });
-</script>
-
-  <script>
-  if ('serviceWorker' in navigator) {
-    window.addEventListener('load', function() {
-      navigator.serviceWorker.register('/sw.js').then(function(registration) {
-        console.log('ServiceWorker registration successful with scope: ', registration.scope);
-      }, function(err) {
-        console.log('ServiceWorker registration failed: ', err);
-      });
-    });
-  }
-</script>
-
-<script type="module" src="app.js"></script>
-
-  <script>
-  document.addEventListener('DOMContentLoaded', () => {
-    const mdToolbar = document.getElementById('cnMdToolbar');
-    const topbar = document.querySelector('.cn-detail-topbar'); 
-    if (!mdToolbar) return;
-
-    // --- FIX 1: Prevent losing text selection/highlight ---
-    mdToolbar.addEventListener('mousedown', function(e) {
-      e.preventDefault(); 
-    });
-
-    // --- FIX 2: Keep Top Elements Visible when iOS Pans Up ---
-    if (window.visualViewport) {
-      function adjustTopElements() {
-        // Disable on desktop
-        if (window.innerWidth >= 768) {
-          mdToolbar.style.transform = '';
-          if (topbar) topbar.style.transform = '';
-          return;
-        }
-        
-        // offsetTop tells us how far off-screen the top of the layout has been pushed.
-        // We translate the sticky elements down by that exact amount to keep them in view.
-        const offset = window.visualViewport.offsetTop;
-        const transformVal = `translateY(${offset}px)`;
-        
-        mdToolbar.style.transform = transformVal;
-        // Also applying this to the topbar so your 'Back' button doesn't disappear!
-        if (topbar) topbar.style.transform = transformVal;
-      }
-
-      window.visualViewport.addEventListener('resize', adjustTopElements);
-      window.visualViewport.addEventListener('scroll', adjustTopElements);
-    }
-  });
-</script>
-  
+  </section>
+  <script type="module" src="app.js"></script>
 </body>
 </html>

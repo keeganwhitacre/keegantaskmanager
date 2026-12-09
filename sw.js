@@ -1,93 +1,29 @@
-var CACHE_VERSION = 'kw-v11'; // Bumped to v10 to clear out the old bloated caches
-var STATIC_ASSETS = [
-  '/',
-  '/index.html',
-  '/manifest.json',
-  '/app.js',
-  '/state.js',
-  '/sync.js',
-  '/router.js',
-  '/bel.js',
-  '/dashboard.js',
-  '/confnotes.js',
-  '/lib/marked.min.js'
-];
+const CACHE_VERSION = 'kw-v12';
+const entry = new URL('./', self.registration.scope);
+const assets = ['./', 'index.html', 'manifest.json', 'favicon.png', 'icon-192.png', 'icon-512.png',
+  'desktop-shell.css', 'app.js', 'state.js', 'sync.js'].map(path => new URL(path, entry).href);
 
-// ── Install: pre-cache all static assets ────────────────────────────────────
-self.addEventListener('install', function(e) {
-  e.waitUntil(
-    caches.open(CACHE_VERSION).then(function(cache) {
-      return cache.addAll(STATIC_ASSETS);
-    })
-  );
-  self.skipWaiting();
+self.addEventListener('install', event => {
+  event.waitUntil(caches.open(CACHE_VERSION).then(cache => cache.addAll(
+    assets.map(url => new Request(url, { cache: 'reload' }))
+  )).then(() => self.skipWaiting()));
 });
 
-// ── Activate: delete stale caches from old versions ─────────────────────────
-self.addEventListener('activate', function(e) {
-  e.waitUntil(
-    caches.keys().then(function(keys) {
-      return Promise.all(
-        keys.filter(function(k) { return k !== CACHE_VERSION; })
-            .map(function(k) { return caches.delete(k); })
-      );
-    }).then(function() {
-      return self.clients.claim();
-    })
-  );
+self.addEventListener('activate', event => {
+  event.waitUntil(caches.keys().then(keys => Promise.all(
+    keys.filter(key => key.startsWith('kw-') && key !== CACHE_VERSION).map(key => caches.delete(key))
+  )).then(() => self.clients.claim()));
 });
 
-// ── Fetch: cache-first with background revalidation ─────────────────────────
-self.addEventListener('fetch', function(e) {
-  var url = new URL(e.request.url);
-
-  // Only intercept same-origin GET requests.
-  if (e.request.method !== 'GET' || url.origin !== self.location.origin) {
-    return;
+self.addEventListener('fetch', event => {
+  if (event.request.method !== 'GET' || new URL(event.request.url).origin !== entry.origin) return;
+  if (event.request.mode === 'navigate') {
+    const url = new URL(event.request.url);
+    if (url.pathname !== entry.pathname && url.pathname !== new URL('index.html', entry).pathname) return;
+    event.respondWith(caches.open(CACHE_VERSION).then(cache => cache.match(entry.href))
+      .then(response => response || fetch(event.request)));
+  } else if (assets.includes(event.request.url)) {
+    event.respondWith(caches.open(CACHE_VERSION).then(cache => cache.match(event.request))
+      .then(response => response || fetch(event.request)));
   }
-
-  // Use a deferred promise so iOS Safari doesn't kill the SW thread early
-  var revalidateDone;
-  var revalidatePromise = new Promise(function(resolve) {
-    revalidateDone = resolve;
-  });
-  e.waitUntil(revalidatePromise);
-
-  e.respondWith(
-    caches.match(e.request).then(function(cached) {
-      if (cached) {
-        // Serve cached immediately, revalidate in background
-        fetch(e.request).then(function(fresh) {
-          if (fresh && fresh.status === 200) {
-            return caches.open(CACHE_VERSION).then(function(cache) {
-              return cache.put(e.request, fresh);
-            });
-          }
-        }).catch(function() {
-          // Offline — nothing to revalidate
-        }).then(function() {
-          revalidateDone();
-        });
-        return cached;
-      }
-
-      // Not in cache — go to network, cache the response, then resolve
-      return fetch(e.request).then(function(response) {
-        if (!response || response.status !== 200) {
-          revalidateDone();
-          return response;
-        }
-        var toCache = response.clone();
-        caches.open(CACHE_VERSION).then(function(cache) {
-          return cache.put(e.request, toCache);
-        }).then(function() {
-          revalidateDone();
-        });
-        return response;
-      }).catch(function(err) {
-        revalidateDone();
-        throw err;
-      });
-    })
-  );
 });

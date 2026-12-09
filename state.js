@@ -83,13 +83,19 @@ function fmtShort(d) {
 }
 
 let toastTimer;
-function showToast(msg) {
-  const el = document.getElementById('toast');
-  if (!el) return;
-  el.textContent = msg;
-  el.classList.add('show');
-  if (toastTimer) clearTimeout(toastTimer);
-  toastTimer = setTimeout(function() { el.classList.remove('show'); }, 2200);
+function showToast(message, undo) {
+  const toast = document.getElementById('toast');
+  const button = document.getElementById('undoBtn');
+  document.getElementById('toastMessage').textContent = message;
+  button.hidden = !undo;
+  button.onclick = undo || null;
+  toast.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => {
+    toast.classList.remove('show');
+    button.hidden = true;
+    button.onclick = null;
+  }, button.hidden ? 2400 : 6500);
 }
 
 // ── PUB/SUB EVENT BUS ──
@@ -128,7 +134,10 @@ function loadLocal() {
   state.collapsed  = _tryParse(KEYS.collapsed, {});
 
   // Restore custom categories
-  if (state.settings.customCats) Object.assign(CAT_LABEL, state.settings.customCats);
+  if (state.settings.customCats) {
+    Object.keys(CAT_LABEL).forEach(key => delete CAT_LABEL[key]);
+    Object.assign(CAT_LABEL, state.settings.customCats);
+  }
 
   // Restore custom habits
   if (state.settings.customHabits) {
@@ -210,9 +219,9 @@ function saveFolders(sync) {
   if (sync) emit('request-sync');
 }
 
-function saveSettings() {
+function saveSettings(sync = true) {
   try { localStorage.setItem(KEYS.settings, JSON.stringify(state.settings)); } catch(e) {}
-  emit('request-sync');
+  if (sync) emit('request-sync');
 }
 
 function savePending(v) {
@@ -292,6 +301,7 @@ function applySyncPayload(dec) {
 
   // Normalize old category field
   state.tasks.forEach(t => {
+    if (t.section === 'today' && t.pinnedToday === undefined) t.pinnedToday = true;
     if (t.category && !t.categories) t.categories = [t.category];
     delete t.category;
   });
