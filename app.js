@@ -1,8 +1,10 @@
 import { KEYS, CAT_LABEL, state, uid, esc, fmtShort, showToast, on, loadLocal, saveLocal, saveSettings, updateCategories } from './state.js';
-import { ghFetch, ghPush, testGhConnection } from './sync.js';
+import { ghFetch, ghPush, initSync, restingStatus, testGhConnection } from './sync.js';
 
 const byId = id => document.getElementById(id);
 const viewNames = { finished: 'Finished', today: 'Today', upcoming: 'Upcoming' };
+const viewOrder = Object.keys(viewNames);
+const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 const taskList = byId('taskList');
 const taskScroll = byId('taskScroll');
 const tasksView = byId('tasksView');
@@ -21,12 +23,99 @@ let hiddenCategories = new Set();
 try { hiddenCategories = new Set(JSON.parse(localStorage.getItem('kw_hidden_categories_v1')) || []); } catch {}
 let openedSheet = null;
 let previousFocus = null;
+let editingOrder = false;
+let initialTaskFields;
+let listTransition;
+let shortcutKeysEnabled = true;
+try { shortcutKeysEnabled = localStorage.getItem('kw_shortcuts_enabled') !== 'false'; } catch {}
 
 function localISO(date = new Date()) {
   const year = date.getFullYear();
   const month = String(date.getMonth() + 1).padStart(2, '0');
   const day = String(date.getDate()).padStart(2, '0');
   return `${year}-${month}-${day}`;
+}
+
+function calendarDate(offset) {
+  const date = new Date();
+  date.setDate(date.getDate() + offset);
+  return localISO(date);
+}
+
+function todayTasks(today) {
+  return state.tasks.filter(task => taskView(task, today) === 'today').sort((a, b) =>
+    (a.todayOrder ?? -1) - (b.todayOrder ?? -1)
+      || Number(b.priority === 'hi') - Number(a.priority === 'hi')
+      || (a.due || '9999').localeCompare(b.due || '9999'));
+}
+
+function moveTaskInToday(from, to, after = false) {
+  if (from === to) return;
+  const all = todayTasks(localISO());
+  const visible = [...taskList.querySelectorAll('.task-wrap')].map(row => row.dataset.taskId);
+  if (!visible.includes(from) || !visible.includes(to)) return;
+  const ordered = visible.filter(id => id !== from);
+  ordered.splice(ordered.indexOf(to) + Number(after), 0, from);
+  const onScreen = new Set(visible);
+  const merged = all.map(task => onScreen.has(task.id) ? ordered.shift() : task.id);
+  const ranks = new Map(merged.map((id, index) => [id, index]));
+  state.tasks = state.tasks.map(task => {
+    const rank = ranks.get(task.id);
+    return rank === undefined || rank === task.todayOrder ? task : { ...task, todayOrder: rank };
+  });
+  ghPush();
+  saveLocal();
+  render();
+  [...taskList.querySelectorAll('.task-wrap')].find(row => row.dataset.taskId === from)
+    ?.querySelector('.task-reorder')?.focus({ preventScroll: true });
+}
+
+function attachReorder(row, handle) {
+  const id = row.dataset.taskId;
+  let target = null;
+  let after = false;
+  let pointer = null;
+  function clearTarget() {
+    target?.classList.remove('drop-before', 'drop-after');
+    target = null;
+  }
+  handle.addEventListener('pointerdown', event => {
+    if (!event.isPrimary || event.button !== 0) return;
+    pointer = event.pointerId;
+    handle.setPointerCapture(pointer);
+    row.classList.add('dragging-task');
+  });
+  handle.addEventListener('pointermove', event => {
+    if (event.pointerId !== pointer) return;
+    clearTarget();
+    const scroller = taskScroll.getBoundingClientRect();
+    if (event.clientY > scroller.bottom - 36) taskScroll.scrollTop += 14;
+    if (event.clientY < scroller.top + 36) taskScroll.scrollTop -= 14;
+    const under = document.elementFromPoint(event.clientX, event.clientY)?.closest('.task-wrap');
+    if (!under || under === row) return;
+    target = under;
+    const bounds = target.getBoundingClientRect();
+    after = event.clientY > bounds.top + bounds.height / 2;
+    target.classList.add(after ? 'drop-after' : 'drop-before');
+  });
+  function end(event) {
+    if (event.pointerId !== pointer) return;
+    pointer = null;
+    const other = target?.dataset.taskId;
+    clearTarget();
+    row.classList.remove('dragging-task');
+    if (other && event.type === 'pointerup') moveTaskInToday(id, other, after);
+  }
+  handle.addEventListener('pointerup', end);
+  handle.addEventListener('pointercancel', end);
+  handle.addEventListener('lostpointercapture', end);
+  handle.addEventListener('keydown', event => {
+    if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
+    event.preventDefault();
+    const down = event.key === 'ArrowDown';
+    const neighbor = down ? row.nextElementSibling : row.previousElementSibling;
+    if (neighbor) moveTaskInToday(id, neighbor.dataset.taskId, down);
+  });
 }
 
 function taskView(task, today) {
@@ -54,8 +143,8 @@ function nextDue(baseISO, { freq, interval }) {
 }
 
 function persistTasks(message, undo, renderDelay = 0) {
-  saveLocal();
   ghPush();
+  saveLocal();
   if (renderDelay) setTimeout(render, renderDelay);
   else render();
   showToast(message, undo);
@@ -79,6 +168,7 @@ function performTaskAction(id, action, renderDelay) {
           next = { ...original, id: uid(), due, pinnedToday: false, pomodoros: 0 };
           delete next.placement;
           delete next.completedAt;
+          delete next.todayOrder;
           delete task.recur;
         }
       }
@@ -87,6 +177,10 @@ function performTaskAction(id, action, renderDelay) {
       delete task.completedAt;
     } else {
       task.pinnedToday = action === 'today';
+      if (task.pinnedToday && task.done) {
+        task.done = false;
+        delete task.completedAt;
+      }
       if (action === 'upcoming') task.placement = 'upcoming';
       else delete task.placement;
     }
@@ -101,8 +195,19 @@ function performTaskAction(id, action, renderDelay) {
   persistTasks(message, () => {
     const currentIndex = state.tasks.findIndex(item => item.id === id);
     if (action === 'delete' && currentIndex === -1) state.tasks.splice(index, 0, original);
-    if (state.tasks[currentIndex] === task) state.tasks[currentIndex] = original;
-    if (next) state.tasks = state.tasks.filter(item => item !== next);
+    const current = state.tasks[currentIndex];
+    if (current && action !== 'delete') {
+      const restored = { ...current };
+      for (const key of ['done', 'completedAt', 'pinnedToday', 'placement', 'recur']) {
+        if (JSON.stringify(task[key]) === JSON.stringify(original[key])
+          || JSON.stringify(current[key]) !== JSON.stringify(task[key])) continue;
+        if (Object.hasOwn(original, key)) restored[key] = original[key];
+        else delete restored[key];
+      }
+      state.tasks[currentIndex] = restored;
+    }
+    if (next) state.tasks = state.tasks.filter(item => item.id !== next.id
+      || Object.keys(item).some(key => JSON.stringify(item[key]) !== JSON.stringify(next[key])));
     persistTasks('Undone');
   }, renderDelay);
 }
@@ -111,41 +216,49 @@ function categoryClass(key) {
   return 'cat-' + key.replace(/[^a-z0-9_-]/g, '_');
 }
 
-function makeTaskRow(task, today) {
+function makeTaskRow(task, today, tomorrow) {
   const wrap = document.createElement('div');
   wrap.className = 'task-wrap';
+  wrap.dataset.taskId = task.id;
   const row = document.createElement('div');
   row.className = `task${task.priority === 'hi' ? ' hi' : ''}${task.done ? ' done' : ''}`;
 
   const categories = (task.categories || []).map(key =>
     `<span class="cat ${categoryClass(key)}">${esc(CAT_LABEL[key] || key)}</span>`).join('');
   const date = new Date(task.due + 'T00:00:00');
-  const dateLabel = Number.isFinite(date.getTime()) ? fmtShort(date) : task.due;
+  const dateLabel = task.due === today ? 'today' : task.due === tomorrow ? 'tomorrow'
+    : Number.isFinite(date.getTime()) ? fmtShort(date) : task.due;
   const dueStatus = task.due < today ? 'overdue' : task.due === today ? 'today' : '';
   const due = task.due ? `<span class="due ${dueStatus}">Due ${esc(dateLabel)}</span>` : '';
-  const repeat = task.recur ? '<span aria-label="Repeating task" title="Repeating task">↻</span>' : '';
-  const note = task.note ? `<div class="note${task.noteIsMono ? ' note-mono' : ''}">${esc(task.note)}</div>` : '';
-  const moveAction = currentView === 'today' ? 'upcoming' : currentView === 'upcoming' ? 'today' : 'restore';
-  const moveText = moveAction === 'restore' ? 'Restore' : `Move to ${viewNames[moveAction]}`;
+  const repeat = task.recur ? '<span class="task-repeat" aria-label="Repeating task" title="Repeating task">↻</span>' : '';
+  const title = task.title || task.text || 'Untitled task';
+  const moveAction = currentView === 'today' ? 'upcoming' : 'today';
 
   row.innerHTML = `
     <button type="button" class="task-cb" aria-label="${task.done ? 'Restore task' : 'Finish task'}"></button>
     <div class="task-body">
-      <div class="task-title"><button type="button" class="task-title-button">${esc(task.title || task.text || 'Untitled task')}</button></div>
-      ${note}<div class="task-meta">${categories}${repeat}${due}</div>
+      <div class="task-title"><button type="button" class="task-title-button">${esc(title)}</button></div>
+      <div class="task-meta">${due}${repeat}${categories}</div>
     </div>
-    ${task.done ? '' : `<button class="task-move" type="button">${moveText}</button>`}`;
+    <button class="task-move" type="button">Move to ${viewNames[moveAction]}</button>
+    ${editingOrder ? '<button class="task-reorder" type="button" title="Drag or use arrow keys"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 8h12M6 12h12M6 16h12"/></svg></button>' : ''}`;
 
   row.querySelector('.task-cb').addEventListener('click', () => performTaskAction(task.id, task.done ? 'restore' : 'finish'));
-  row.querySelector('.task-move')?.addEventListener('click', () => performTaskAction(task.id, moveAction));
+  row.querySelector('.task-move').addEventListener('click', () => performTaskAction(task.id, moveAction));
   row.addEventListener('click', event => {
-    if (!event.target.closest('.task-cb, .task-move')) openTaskEditor(task);
+    if (!event.target.closest('.task-cb, .task-move, .task-reorder')) openTaskEditor(task, event.detail === 0);
   });
 
-  if (currentView === 'today') {
+  if (editingOrder) {
+    const handle = row.querySelector('.task-reorder');
+    handle.setAttribute('aria-label', 'Reorder ' + title);
+    attachReorder(wrap, handle);
+  } else if (currentView === 'today') {
     attachSwipe(wrap, row, task.id, { action: 'finish', label: 'Finish', icon: finishIcon }, { action: 'upcoming', label: 'Upcoming', icon: rightIcon });
   } else if (currentView === 'upcoming') {
     attachSwipe(wrap, row, task.id, { action: 'today', label: 'Today', icon: leftIcon });
+  } else {
+    attachSwipe(wrap, row, task.id, null, { action: 'today', label: 'Today', icon: rightIcon });
   }
   wrap.append(row);
   return wrap;
@@ -194,7 +307,7 @@ function attachSwipe(wrap, row, id, left, right) {
       blockedClick = true;
       row.setPointerCapture(event.pointerId);
     }
-    distance = dx > 0 && !right ? 0 : dx;
+    distance = (dx < 0 ? left : right) ? dx : 0;
     const visibleDistance = Math.sign(distance) * Math.min(132, Math.abs(distance));
     row.style.transform = `translateX(${visibleDistance}px)`;
     hints.forEach((hint, index) => {
@@ -216,8 +329,12 @@ function attachSwipe(wrap, row, id, left, right) {
     if (target) {
       committed = true;
       row.style.transform = `translateX(${distance < 0 ? -100 : 100}%)`;
-      const delay = matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 150;
-      performTaskAction(id, target.action, delay);
+      if (!reducedMotion.matches) {
+        wrap.style.height = wrap.getBoundingClientRect().height + 'px';
+        wrap.classList.add('leaving');
+        requestAnimationFrame(() => { wrap.style.height = '0px'; });
+      }
+      performTaskAction(id, target.action, reducedMotion.matches ? 0 : 240);
     } else {
       row.style.transform = '';
       hints.forEach(hint => { if (hint) hint.style.opacity = 0; });
@@ -277,20 +394,45 @@ function rebuildCategories() {
   updateFilters();
 }
 
+function taskRows() {
+  return [...taskList.querySelectorAll('.task-wrap:not(.leaving)')];
+}
+
+function focusRow(row) {
+  (row?.querySelector(editingOrder ? '.task-reorder' : '.task-title-button') || byId('viewTitle')).focus();
+}
+
+function replaceTaskList(...nodes) {
+  const active = document.activeElement;
+  const oldRow = active.closest('.task-wrap');
+  const index = oldRow ? taskRows().indexOf(oldRow) : -1;
+  taskList.replaceChildren(...nodes);
+  if (!oldRow) return;
+  const rows = taskRows();
+  const row = rows.find(item => item.dataset.taskId === oldRow.dataset.taskId)
+    || rows[Math.max(0, Math.min(index, rows.length - 1))];
+  const control = ['task-title-button', 'task-cb', 'task-move', 'task-reorder'].find(cls => active.classList.contains(cls));
+  const replacement = control && row?.querySelector('.' + control);
+  if (replacement?.getClientRects().length) replacement.focus();
+  else focusRow(row);
+}
+
 function render() {
   const today = localISO();
+  const tomorrow = calendarDate(1);
   const query = search.value.trim().toLowerCase();
-  const tasks = state.tasks.filter(task => taskView(task, today) === currentView)
+  const tasks = (currentView === 'today' ? todayTasks(today)
+    : state.tasks.filter(task => taskView(task, today) === currentView))
     .filter(task => currentView !== 'today' || !(task.categories || []).some(key => hiddenCategories.has(key) && CAT_LABEL[key]))
     .filter(task => !query || [task.title || task.text, task.note, ...(task.categories || []).map(key => CAT_LABEL[key])]
       .join(' ').toLowerCase().includes(query));
   if (currentView === 'finished') {
     tasks.sort((a, b) => (b.completedAt || '').localeCompare(a.completedAt || ''));
-  } else {
-    tasks.sort((a, b) => Number(b.priority === 'hi') - Number(a.priority === 'hi')
-      || (a.due || '9999').localeCompare(b.due || '9999'));
+  } else if (currentView === 'upcoming') {
+    tasks.sort((a, b) => (a.due || '9999').localeCompare(b.due || '9999'));
   }
 
+  byId('reorderBtn').hidden = currentView !== 'today' || (tasks.length < 2 && !editingOrder);
   updateFilters();
   if (!tasks.length) {
     const empty = document.createElement('div');
@@ -307,20 +449,45 @@ function render() {
       button.addEventListener('click', () => quickAdd.focus());
       empty.append(document.createElement('br'), button);
     }
-    taskList.replaceChildren(empty);
+    replaceTaskList(empty);
     return;
   }
 
-  const section = document.createElement('div');
-  section.className = 'section';
-  const rows = document.createElement('div');
-  rows.append(...tasks.map(task => makeTaskRow(task, today)));
-  section.append(rows);
-  taskList.replaceChildren(section);
+  const week = calendarDate(7);
+  const groups = currentView === 'upcoming' ? [
+    ['Due or overdue', tasks.filter(task => task.due && task.due <= today)],
+    ['Tomorrow', tasks.filter(task => task.due === tomorrow)],
+    ['This week', tasks.filter(task => task.due > tomorrow && task.due <= week)],
+    ['Later', tasks.filter(task => task.due > week)],
+    ['Someday', tasks.filter(task => !task.due)],
+  ] : [['', tasks]];
+  replaceTaskList(...groups.filter(([, items]) => items.length).map(([label, items]) => {
+    const section = document.createElement('section');
+    section.className = 'section';
+    if (label) {
+      const heading = document.createElement('h2');
+      heading.textContent = label;
+      section.append(heading);
+    }
+    const rows = document.createElement('div');
+    rows.append(...items.map(task => makeTaskRow(task, today, tomorrow)));
+    section.append(rows);
+    return section;
+  }));
+}
+
+function setReorderMode(active) {
+  editingOrder = active;
+  tasksView.classList.toggle('reordering', active);
+  byId('reorderBtn').setAttribute('aria-pressed', active);
 }
 
 function switchView(view) {
+  const direction = Math.sign(viewOrder.indexOf(view) - viewOrder.indexOf(currentView));
+  listTransition?.cancel();
+  if (document.activeElement.closest('.task-wrap')) byId('viewTitle').focus({ preventScroll: true });
   currentView = view;
+  setReorderMode(false);
   tasksView.dataset.view = view;
   byId('viewTitle').textContent = viewNames[view];
   taskScroll.scrollTop = 0;
@@ -340,6 +507,13 @@ function switchView(view) {
     else button.removeAttribute('aria-current');
   }
   render();
+  if (direction && !reducedMotion.matches) {
+    const axis = matchMedia('(min-width: 768px)').matches ? 'Y' : 'X';
+    listTransition = taskList.animate(
+      [{ opacity: .55, transform: `translate${axis}(${direction * 9}px)` }, { opacity: 1, transform: 'none' }],
+      { duration: 175, easing: 'cubic-bezier(.2,.7,.3,1)' },
+    );
+  }
 }
 
 function openSheet(id, focusId) {
@@ -366,8 +540,10 @@ function closeSheet() {
   byId('overlay').hidden = true;
   tasksView.inert = false;
   nav.inert = false;
-  if (previousFocus?.isConnected && !previousFocus.matches('input, textarea, select')) {
+  if (previousFocus?.isConnected && previousFocus !== document.body && !previousFocus.matches('input, textarea, select')) {
     previousFocus.focus({ preventScroll: true });
+  } else if (previousFocus?.closest('.task-wrap')) {
+    focusRow(taskRows().find(row => row.dataset.taskId === previousFocus.closest('.task-wrap').dataset.taskId));
   }
   previousFocus = null;
   // Restore the layout viewport after iOS dismisses a keyboard inside a sheet.
@@ -380,14 +556,14 @@ function updateRepeatField() {
   byId('recurUnitLabel').textContent = { daily: 'day(s)', weekly: 'week(s)', monthly: 'month(s)' }[freq] || '';
 }
 
-function openTaskEditor(task) {
+function openTaskEditor(task, focusTitle = false) {
   state.editingId = task?.id ?? null;
   byId('addSheetTitle').textContent = task ? 'Edit task' : 'New task';
   byId('saveTaskBtn').textContent = task ? 'Save Changes' : 'Add Task';
   byId('deleteTaskBtn').hidden = !task;
   const mobileMove = byId('mobileMoveBtn');
   mobileMove.hidden = !task;
-  mobileMove.textContent = task?.done ? 'Restore' : currentView === 'today' ? 'Move to Upcoming' : 'Move to Today';
+  mobileMove.textContent = currentView === 'today' ? 'Move to Upcoming' : 'Move to Today';
   titleInput.value = task ? task.title || task.text || '' : quickAdd.value;
   byId('taskDueInput').value = task?.due || '';
   byId('taskNoteInput').value = task?.note || '';
@@ -410,28 +586,40 @@ function openTaskEditor(task) {
     chip.addEventListener('click', () => setSelected(!chip.classList.contains('active')));
     return chip;
   }));
-  openSheet('addSheet', task ? 'closeAddSheet' : 'taskTitleInput');
+  initialTaskFields = readTaskFields();
+  openSheet('addSheet', task && !focusTitle ? 'closeAddSheet' : 'taskTitleInput');
+}
+
+function readTaskFields() {
+  const freq = byId('recurFrequency').value;
+  return {
+    title: titleInput.value.trim(),
+    note: byId('taskNoteInput').value.trim(),
+    due: byId('taskDueInput').value,
+    priority: byId('highPriority').checked ? 'hi' : 'md',
+    categories: [...byId('catRow').querySelectorAll('.active')].map(chip => chip.dataset.key),
+    recur: freq ? { freq, interval: Number(byId('recurInterval').value) || 1 } : null,
+  };
 }
 
 function saveTask(event) {
   event.preventDefault();
-  const title = titleInput.value.trim();
-  if (!title) return;
+  const fields = readTaskFields();
+  if (!fields.title) return;
   const index = state.tasks.findIndex(task => task.id === state.editingId);
   const original = state.tasks[index];
   if (state.editingId !== null && !original) { closeSheet(); render(); return; }
-  const task = {
-    ...(original || { id: uid(), pinnedToday: true, done: false, pomodoros: 0 }),
-    title,
-    note: byId('taskNoteInput').value.trim(),
-    due: byId('taskDueInput').value,
-    priority: byId('highPriority').checked ? 'hi' : 'md',
-    categories: [...(original?.categories || []).filter(key => !Object.hasOwn(CAT_LABEL, key)),
-      ...[...byId('catRow').querySelectorAll('.active')].map(chip => chip.dataset.key)],
-  };
-  const freq = byId('recurFrequency').value;
-  if (freq) task.recur = { freq, interval: Number(byId('recurInterval').value) || 1 };
-  else delete task.recur;
+  const task = original ? { ...original } : { id: uid(), pinnedToday: true, done: false, pomodoros: 0 };
+  for (const [key, value] of Object.entries(fields)) {
+    if (original && JSON.stringify(value) === JSON.stringify(initialTaskFields[key])) continue;
+    if (key === 'categories') {
+      task.categories = [...(original?.categories || []).filter(category => !Object.hasOwn(CAT_LABEL, category)), ...value];
+    } else if (key === 'recur' && !value) {
+      delete task.recur;
+    } else {
+      task[key] = value;
+    }
+  }
   if (original) state.tasks[index] = task;
   else {
     state.tasks.unshift(task);
@@ -503,19 +691,196 @@ nav.addEventListener('click', event => {
   const button = event.target.closest('[data-view]');
   if (button) switchView(button.dataset.view);
 });
+function focusNextRow(step) {
+  const rows = taskRows();
+  const index = rows.indexOf(document.activeElement.closest('.task-wrap'));
+  focusRow(rows[index < 0 ? (step > 0 ? 0 : rows.length - 1)
+    : Math.min(rows.length - 1, Math.max(0, index + step))]);
+}
+
+function reorderFocusedRow(step) {
+  if (currentView !== 'today') return;
+  const rows = taskRows();
+  const index = rows.indexOf(document.activeElement.closest('.task-wrap'));
+  if (index < 0 || !rows[index + step]) return;
+  moveTaskInToday(rows[index].dataset.taskId, rows[index + step].dataset.taskId, step > 0);
+}
+
+function setSearchOpen(open) {
+  byId('searchWrap').classList.toggle('open', open);
+  byId('searchBtn').setAttribute('aria-expanded', open);
+  if (open) search.focus();
+  else { search.value = ''; render(); }
+}
+
+function editFocusedTask(action) {
+  const row = document.activeElement.closest('.task-wrap');
+  if (!row) {
+    focusRow(taskRows()[0]);
+    return;
+  }
+  const task = state.tasks.find(item => item.id === row.dataset.taskId);
+  if (task) action(task);
+}
+
+function togglePriority(task) {
+  const priority = task.priority === 'hi' ? 'md' : 'hi';
+  state.tasks = state.tasks.map(item => item.id === task.id ? { ...item, priority } : item);
+  persistTasks(priority === 'hi' ? 'High priority' : 'Normal priority', () => {
+    state.tasks = state.tasks.map(item => {
+      if (item.id !== task.id || item.priority !== priority) return item;
+      const restored = { ...item };
+      if (Object.hasOwn(task, 'priority')) restored.priority = task.priority;
+      else delete restored.priority;
+      return restored;
+    });
+    persistTasks('Undone');
+  });
+}
+
+function undoLastAction() {
+  const button = byId('undoBtn');
+  if (!button.hidden) button.click();
+}
+
+function keyboardView(view) {
+  switchView(view);
+  focusRow(taskRows()[0]);
+}
+
+function toggleCategoryFilter(focusOptions = false) {
+  if (currentView !== 'today') return;
+  filterRow.hidden = !filterRow.hidden;
+  byId('filterBtn').setAttribute('aria-expanded', !filterRow.hidden);
+  if (focusOptions) (filterRow.hidden ? byId('filterBtn') : filterRow.firstElementChild || byId('filterBtn')).focus();
+}
+
+function toggleReorder() {
+  if (byId('reorderBtn').hidden) return;
+  setReorderMode(!editingOrder);
+  render();
+}
+
+const shortcutGroups = [
+  ['Navigate', [
+    ['1', ['1'], 'Finished', () => keyboardView('finished')],
+    ['2', ['2'], 'Today', () => keyboardView('today')],
+    ['3', ['3'], 'Upcoming', () => keyboardView('upcoming')],
+    ['ArrowDown', ['↓', 'J'], 'Next task', () => focusNextRow(1), ['j']],
+    ['ArrowUp', ['↑', 'K'], 'Previous task', () => focusNextRow(-1), ['k']],
+    ['Home', ['Home'], 'First task', () => focusRow(taskRows()[0])],
+    ['End', ['End'], 'Last task', () => focusRow(taskRows().at(-1))],
+    ['/', ['/'], 'Search the current tab', () => setSearchOpen(true)],
+    ['searchEnter', ['Enter in search'], 'Focus the first result'],
+  ]],
+  ['Work on tasks', [
+    ['n', ['N'], 'Quick Add to Today', () => { if (currentView !== 'today') switchView('today'); quickAdd.focus(); }],
+    ['shift+n', ['Shift + N'], 'Open the new-task editor', () => { if (currentView !== 'today') switchView('today'); openTaskEditor(); }],
+    ['e', ['E', 'Enter on a task title'], 'Edit focused task', () => editFocusedTask(task => openTaskEditor(task, true))],
+    ['x', ['X'], 'Finish or restore focused task', () => editFocusedTask(task => performTaskAction(task.id, task.done ? 'restore' : 'finish'))],
+    ['m', ['M'], 'Move between Today and Upcoming, or reopen in Today', () => editFocusedTask(task => performTaskAction(task.id, currentView === 'today' ? 'upcoming' : 'today'))],
+    ['p', ['P'], 'Toggle high priority', () => editFocusedTask(togglePriority)],
+    ['shift+d', ['Shift + D'], 'Delete focused task', () => editFocusedTask(task => performTaskAction(task.id, 'delete'))],
+    ['u', ['U', '⌘ / Ctrl + Z'], 'Undo the last task action while Undo is visible', undoLastAction],
+    ['saveEditor', ['⌘ / Ctrl + Enter'], 'Save the task editor'],
+  ]],
+  ['List controls', [
+    ['f', ['F'], 'Toggle Today category filters', () => toggleCategoryFilter(true)],
+    ['shift+f', ['Shift + F'], 'Reset Today category filters', () => { if (currentView === 'today') byId('resetFilters').click(); }],
+    ['r', ['R'], 'Toggle Today reorder mode', () => { toggleReorder(); if (editingOrder && !document.activeElement.closest('.task-wrap')) focusRow(taskRows()[0]); }],
+    ['shift+ArrowUp', ['Shift + ↑'], 'Move focused Today task up', () => reorderFocusedRow(-1)],
+    ['shift+ArrowDown', ['Shift + ↓'], 'Move focused Today task down', () => reorderFocusedRow(1)],
+    ['s', ['S'], 'Open Settings', openSettings],
+    ['shift+s', ['Shift + S'], 'Sync with GitHub', () => byId('refreshBtn').click()],
+    ['?', ['?'], 'Open this shortcut list', () => openSheet('shortcutsSheet', 'closeShortcutsSheet')],
+    ['Escape', ['Esc'], 'Close the current sheet, field, filter, or reorder mode'],
+  ]],
+];
+
+const shortcuts = new Map();
+for (const [group, entries] of shortcutGroups) {
+  const heading = document.createElement('h3');
+  heading.textContent = group;
+  const list = document.createElement('dl');
+  for (const [key, labels, description, action, aliases = []] of entries) {
+    if (action) for (const binding of [key, ...aliases]) shortcuts.set(binding, action);
+    const term = document.createElement('dt');
+    const detail = document.createElement('dd');
+    for (const label of labels) {
+      const kbd = document.createElement('kbd');
+      kbd.textContent = label;
+      term.append(kbd);
+    }
+    detail.textContent = description;
+    list.append(term, detail);
+  }
+  byId('shortcutList').append(heading, list);
+}
+
+function handleEscape(target) {
+  if (openedSheet) closeSheet();
+  else if (byId('searchWrap').classList.contains('open')) {
+    setSearchOpen(false);
+    focusRow(taskRows()[0]);
+  } else if (target === quickAdd) focusRow(taskRows()[0]);
+  else if (!filterRow.hidden) toggleCategoryFilter(true);
+  else if (editingOrder) toggleReorder();
+  else return false;
+  return true;
+}
+
 document.addEventListener('keydown', event => {
-  if (event.key === 'Escape' && openedSheet) { closeSheet(); return; }
-  if (openedSheet || event.target.matches?.('input, textarea, select')) return;
-  const view = { 1: 'finished', 2: 'today', 3: 'upcoming' }[event.key];
-  if (event.ctrlKey && view) { event.preventDefault(); switchView(view); }
+  if (event.defaultPrevented || event.isComposing) return;
+  const key = event.key;
+  const command = (event.metaKey || event.ctrlKey) && !event.altKey;
+  if (key === 'Escape' && handleEscape(event.target)) { event.preventDefault(); return; }
+
+  if (openedSheet) {
+    if (command && key === 'Enter' && openedSheet.id === 'addSheet') {
+      event.preventDefault();
+      byId('taskForm').requestSubmit();
+    } else if (key === 'Tab') {
+      const controls = [...openedSheet.querySelectorAll('button, input, textarea, select, summary')]
+        .filter(control => !control.disabled && control.getClientRects().length);
+      const boundary = event.shiftKey ? controls[0] : controls.at(-1);
+      if (document.activeElement === boundary) {
+        event.preventDefault();
+        (event.shiftKey ? controls.at(-1) : controls[0]).focus();
+      }
+    }
+    return;
+  }
+  if (event.target === search && (key === 'Enter' || key === 'ArrowDown')) {
+    event.preventDefault();
+    focusRow(taskRows()[0]);
+    return;
+  }
+  if (event.target.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"])')) return;
+  if (command && !event.shiftKey && key.toLowerCase() === 'z' && !byId('undoBtn').hidden) {
+    event.preventDefault();
+    undoLastAction();
+    return;
+  }
+  if (event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey && /^[123]$/.test(key)) {
+    event.preventDefault();
+    keyboardView(viewOrder[Number(key) - 1]);
+    return;
+  }
+  if (!shortcutKeysEnabled || event.metaKey || event.ctrlKey || event.altKey) return;
+  const binding = key === '?' ? key : (event.shiftKey ? 'shift+' : '') + (key.length === 1 ? key.toLowerCase() : key);
+  const action = shortcuts.get(binding);
+  if (!action) return;
+  event.preventDefault();
+  if (!event.repeat || ['ArrowUp', 'ArrowDown', 'j', 'k', 'shift+ArrowUp', 'shift+ArrowDown'].includes(binding)) action();
 });
+
 byId('quickAddForm').addEventListener('submit', event => {
   event.preventDefault();
   const title = quickAdd.value.trim();
   if (!title) return;
   state.tasks.unshift({ id: uid(), title, pinnedToday: true, done: false, priority: 'md', categories: [] });
   quickAdd.value = '';
-  quickAdd.blur();
+  if (!matchMedia('(pointer: fine)').matches) quickAdd.blur();
   persistTasks('Added to Today');
 });
 byId('quickAddFullBtn').addEventListener('click', () => openTaskEditor());
@@ -523,22 +888,24 @@ byId('taskForm').addEventListener('submit', saveTask);
 byId('deleteTaskBtn').addEventListener('click', () => { closeSheet(); performTaskAction(state.editingId, 'delete'); });
 byId('mobileMoveBtn').addEventListener('click', () => {
   closeSheet();
-  performTaskAction(state.editingId, { today: 'upcoming', upcoming: 'today', finished: 'restore' }[currentView]);
+  performTaskAction(state.editingId, currentView === 'today' ? 'upcoming' : 'today');
 });
 byId('recurFrequency').addEventListener('change', updateRepeatField);
-for (const id of ['overlay', 'closeAddSheet', 'closeSettingsSheet']) byId(id).addEventListener('click', closeSheet);
+for (const id of ['overlay', 'closeAddSheet', 'closeSettingsSheet', 'closeShortcutsSheet']) byId(id).addEventListener('click', closeSheet);
 for (const id of ['settingsBtn', 'dockSettingsBtn']) byId(id).addEventListener('click', openSettings);
-byId('filterBtn').addEventListener('click', () => {
-  filterRow.hidden = !filterRow.hidden;
-  byId('filterBtn').setAttribute('aria-expanded', !filterRow.hidden);
+byId('reorderBtn').addEventListener('click', toggleReorder);
+byId('filterBtn').addEventListener('click', () => toggleCategoryFilter());
+byId('keyboardShortcutsBtn').addEventListener('click', () => {
+  closeSheet();
+  openSheet('shortcutsSheet', 'closeShortcutsSheet');
+});
+byId('shortcutKeysEnabled').checked = shortcutKeysEnabled;
+byId('shortcutKeysEnabled').addEventListener('change', event => {
+  shortcutKeysEnabled = event.target.checked;
+  try { localStorage.setItem('kw_shortcuts_enabled', String(shortcutKeysEnabled)); } catch {}
 });
 byId('resetFilters').addEventListener('click', () => { hiddenCategories.clear(); saveFilters(); byId('filterBtn').focus(); });
-byId('searchBtn').addEventListener('click', () => {
-  const open = byId('searchWrap').classList.toggle('open');
-  byId('searchBtn').setAttribute('aria-expanded', open);
-  if (open) search.focus();
-  else { search.value = ''; render(); }
-});
+byId('searchBtn').addEventListener('click', () => setSearchOpen(!byId('searchWrap').classList.contains('open')));
 search.addEventListener('input', render);
 byId('refreshBtn').addEventListener('click', () => {
   if (state.settings.ghToken && state.settings.ghGistId) { ghFetch(); showToast('Syncing…'); }
@@ -554,6 +921,7 @@ byId('saveSettingsBtn').addEventListener('click', async () => {
   saveSettings(false);
   if (!state.settings.ghGistId || !state.settings.ghToken) {
     byId('ghStatusText').textContent = 'Sync is off';
+    restingStatus();
     return;
   }
   byId('ghStatusText').textContent = 'Testing connection…';
@@ -584,6 +952,7 @@ on('data-pulled', () => { rebuildCategories(); render(); });
 document.addEventListener('visibilitychange', () => { if (!document.hidden) render(); });
 
 loadLocal();
+initSync();
 applyTheme(document.documentElement.dataset.theme);
 rebuildCategories();
 switchView('today');

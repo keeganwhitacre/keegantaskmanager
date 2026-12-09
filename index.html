@@ -349,12 +349,18 @@
   <main id="tasksView" data-view="today">
     <header class="header content-centerer">
       <div class="header-top">
-        <h1 class="app-title" id="viewTitle">Today</h1>
+        <div class="view-heading">
+          <h1 class="app-title" id="viewTitle" tabindex="-1">Today</h1>
+          <div class="sync-indicator" id="syncBar" role="status"><span id="syncMsg">Saved locally</span></div>
+        </div>
         <div class="header-actions">
+          <button type="button" class="icon-btn" id="reorderBtn" aria-label="Reorder Today" aria-pressed="false" title="Reorder Today" hidden>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5v14m-3-3 3 3 3-3M17 19V5m-3 3 3-3 3 3"/></svg>
+          </button>
           <button type="button" class="icon-btn" id="filterBtn" aria-label="Filter by category" aria-expanded="false" title="Filter by category">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M7 12h10m-7 5h4"/></svg>
           </button>
-        <button class="icon-btn" id="searchBtn" aria-label="Search tasks" aria-expanded="false"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg></button>
+        <button class="icon-btn" id="searchBtn" title="Search tasks (/)" aria-label="Search tasks" aria-expanded="false"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg></button>
         <button class="icon-btn" id="refreshBtn" title="Sync with Gist" aria-label="Sync with Gist"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"></polyline><polyline points="1 20 1 14 7 14"></polyline><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"></path></svg></button>
         <button class="icon-btn" id="settingsBtn" aria-label="Settings"><svg viewBox="0 0 24 24" stroke-linejoin="round"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1h.09a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path></svg></button>
         </div>
@@ -380,7 +386,6 @@
     </div>
   </main>
 
-  <div class="sync-bar" id="syncBar" role="status"><span id="syncMsg"></span></div>
   <div class="toast" id="toast"><span id="toastMessage" role="status"></span><button type="button" id="undoBtn" hidden>Undo</button></div>
   <div class="overlay" id="overlay" hidden></div>
 
@@ -438,7 +443,19 @@
   </div>
   <div id="catSettingsList" style="display:flex; flex-direction:column; gap:8px;"></div>
   <button id="saveCatsBtn" class="sheet-btn primary" style="margin-top:12px; padding:12px; background:var(--bg-canvas); color:var(--text-1); border:0.5px solid var(--border);">Save Categories</button>
+    <button type="button" id="keyboardShortcutsBtn" class="sheet-btn">Keyboard shortcuts</button>
   
+  </section>
+  <section class="sheet" id="shortcutsSheet" role="dialog" aria-modal="true" aria-labelledby="shortcutsTitle" inert>
+    <div class="handle" aria-hidden="true"></div>
+    <div class="sheet-heading">
+      <h2 class="sheet-title" id="shortcutsTitle">Keyboard shortcuts</h2>
+      <button type="button" id="closeShortcutsSheet" class="icon-btn" aria-label="Close keyboard shortcuts">
+        <svg viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg>
+      </button>
+    </div>
+    <label class="editor-option"><input id="shortcutKeysEnabled" type="checkbox"> Enable single-key shortcuts</label>
+    <div id="shortcutList" class="shortcut-list"></div>
   </section>
   <script type="module" src="app.js"></script>
 </body>
