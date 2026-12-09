@@ -10,6 +10,7 @@ const taskScroll = byId('taskScroll');
 const tasksView = byId('tasksView');
 const nav = document.querySelector('.glass-nav-wrap');
 const quickAdd = byId('quickAddInput');
+const searchWrap = byId('searchWrap');
 const filterRow = byId('filterRow');
 const search = byId('searchInput');
 const titleInput = byId('taskTitleInput');
@@ -240,7 +241,7 @@ function makeTaskRow(task, today, tomorrow) {
       <div class="task-title"><button type="button" class="task-title-button">${esc(title)}</button></div>
       <div class="task-meta">${due}${repeat}${categories}</div>
     </div>
-    <button class="task-move" type="button">Move to ${viewNames[moveAction]}</button>
+    <button class="task-move" type="button">Move to ${viewNames[moveAction]} <span class="desktop-only" aria-hidden="true">→</span></button>
     ${editingOrder ? '<button class="task-reorder" type="button" title="Drag or use arrow keys"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 8h12M6 12h12M6 16h12"/></svg></button>' : ''}`;
 
   row.querySelector('.task-cb').addEventListener('click', () => performTaskAction(task.id, task.done ? 'restore' : 'finish'));
@@ -432,6 +433,7 @@ function render() {
     tasks.sort((a, b) => (a.due || '9999').localeCompare(b.due || '9999'));
   }
 
+  byId('desktopTaskCount').textContent = tasks.length + (tasks.length === 1 ? ' task' : ' tasks');
   byId('reorderBtn').hidden = currentView !== 'today' || (tasks.length < 2 && !editingOrder);
   updateFilters();
   if (!tasks.length) {
@@ -498,7 +500,7 @@ function switchView(view) {
   filterRow.hidden = true;
   byId('filterBtn').setAttribute('aria-expanded', 'false');
   search.value = '';
-  byId('searchWrap').classList.remove('open');
+  searchWrap.classList.remove('open');
   byId('searchBtn').setAttribute('aria-expanded', 'false');
   for (const button of nav.querySelectorAll('[data-view]')) {
     const active = button.dataset.view === view;
@@ -740,7 +742,7 @@ function reorderFocusedRow(step) {
 }
 
 function setSearchOpen(open) {
-  byId('searchWrap').classList.toggle('open', open);
+  searchWrap.classList.toggle('open', open);
   byId('searchBtn').setAttribute('aria-expanded', open);
   if (open) search.focus();
   else { search.value = ''; render(); }
@@ -852,7 +854,7 @@ for (const [group, entries] of shortcutGroups) {
 
 function handleEscape(target) {
   if (openedSheet) closeSheet();
-  else if (byId('searchWrap').classList.contains('open')) {
+  else if (searchWrap.classList.contains('open')) {
     setSearchOpen(false);
     focusRow(taskRows()[0]);
   } else if (target === quickAdd) focusRow(taskRows()[0]);
@@ -928,17 +930,24 @@ for (const id of ['overlay', 'closeAddSheet', 'closeSettingsSheet', 'closeShortc
 for (const id of ['settingsBtn', 'dockSettingsBtn']) byId(id).addEventListener('click', openSettings);
 byId('reorderBtn').addEventListener('click', toggleReorder);
 byId('filterBtn').addEventListener('click', () => toggleCategoryFilter());
+byId('dockShortcutsBtn').addEventListener('click', () => openSheet('shortcutsSheet', 'closeShortcutsSheet'));
 byId('keyboardShortcutsBtn').addEventListener('click', () => {
   closeSheet();
   openSheet('shortcutsSheet', 'closeShortcutsSheet');
 });
 byId('shortcutKeysEnabled').checked = shortcutKeysEnabled;
+document.documentElement.classList.toggle('shortcuts-disabled', !shortcutKeysEnabled);
 byId('shortcutKeysEnabled').addEventListener('change', event => {
   shortcutKeysEnabled = event.target.checked;
+  document.documentElement.classList.toggle('shortcuts-disabled', !shortcutKeysEnabled);
   try { localStorage.setItem('kw_shortcuts_enabled', String(shortcutKeysEnabled)); } catch {}
 });
 byId('resetFilters').addEventListener('click', () => { hiddenCategories.clear(); saveFilters(); byId('filterBtn').focus(); });
-byId('searchBtn').addEventListener('click', () => setSearchOpen(!byId('searchWrap').classList.contains('open')));
+byId('searchBtn').addEventListener('click', () => setSearchOpen(!searchWrap.classList.contains('open')));
+search.addEventListener('focus', () => {
+  searchWrap.classList.add('open');
+  byId('searchBtn').setAttribute('aria-expanded', 'true');
+});
 search.addEventListener('input', render);
 byId('refreshBtn').addEventListener('click', () => {
   if (state.settings.ghToken && state.settings.ghGistId) { ghFetch(); showToast('Syncing…'); }

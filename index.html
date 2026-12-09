@@ -9,6 +9,7 @@
   <meta id="themeColor" name="theme-color" content="#f2f2f7">
   <link rel="manifest" href="manifest.json">
   <link rel="icon" type="image/png" href="favicon.png">
+  <link rel="apple-touch-icon" sizes="192x192" href="icon-192.png">
   <title>Tasks</title>
 
   <script>
@@ -320,27 +321,36 @@
 <body>
   <nav class="glass-nav-wrap" aria-label="Task views">
     <div class="glass-panel">
+      <div class="desktop-brand desktop-only"><img src="icon-192.png" alt="" width="30" height="30">Tasks</div>
       <div class="nav-slot">
         <button type="button" class="nav-btn" data-view="finished" aria-label="Finished" title="Finished">
           <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m8 12 2.5 2.5L16 9"/></svg>
+          <span class="desktop-only">Finished</span>
         </button>
         <div class="nav-dot" aria-hidden="true"></div>
       </div>
       <div class="nav-slot">
         <button type="button" class="nav-btn active" data-view="today" aria-label="Today" title="Today" aria-current="page">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 01-2 2H5a2 2 0 01-2-2V5a2 2 0 012-2h11"/></svg>
+          <span class="desktop-only">Today</span>
         </button>
         <div class="nav-dot" aria-hidden="true"></div>
       </div>
       <div class="nav-slot">
         <button type="button" class="nav-btn" data-view="upcoming" aria-label="Upcoming" title="Upcoming">
           <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+          <span class="desktop-only">Upcoming</span>
         </button>
         <div class="nav-dot" aria-hidden="true"></div>
       </div>
       <div class="dock-bottom-actions">
+        <button class="dock-icon-btn desktop-only" type="button" id="dockShortcutsBtn">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6" width="18" height="12" rx="2.5"/><path d="M7 10h.1m3.3 0h.1m3.3 0h.1m3.3 0h.1M7 14h.1m3.4 0h6.8"/></svg>
+          <span>Keyboard shortcuts</span>
+        </button>
         <button class="dock-icon-btn" type="button" id="dockSettingsBtn" aria-label="Settings" title="Settings">
           <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1h.09a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path></svg>
+          <span class="desktop-only">Settings</span>
         </button>
       </div>
     </div>
@@ -351,6 +361,7 @@
       <div class="header-top">
         <div class="view-heading">
           <h1 class="app-title" id="viewTitle" tabindex="-1">Today</h1>
+          <p class="desktop-task-count desktop-only" id="desktopTaskCount"></p>
           <div class="sync-indicator" id="syncBar" role="status"><span id="syncMsg">Saved locally</span></div>
         </div>
         <div class="header-actions">
@@ -366,23 +377,26 @@
         </div>
       </div>
       <div class="search-wrap" id="searchWrap">
+        <svg class="desktop-search-icon desktop-only" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="5.7"/><path d="m15 15 4 4"/></svg>
         <input class="search-input" id="searchInput" type="search" placeholder="Search tasks…" aria-label="Search tasks">
+        <kbd class="desktop-key desktop-only" aria-hidden="true">/</kbd>
       </div>
       <div id="filterSummary" class="filter-summary" hidden>
         <span id="filterLabel"></span><button type="button" class="text-button" id="resetFilters">Reset</button>
       </div>
       <div class="filter-scroll" id="filterRow" hidden aria-label="Categories to hide"></div>
     </header>
-    <div class="scroll-container" id="taskScroll">
-      <div id="taskList" class="content-centerer"></div>
-    </div>
     <div id="quickAddWrap">
       <form class="quick-add-row" id="quickAddForm">
         <button type="button" id="quickAddFullBtn" class="quick-add-btn-trigger" aria-label="Open task editor" title="Open task editor">
           <svg viewBox="0 0 24 24" fill="none"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
         </button>
         <input class="quick-add-input" id="quickAddInput" type="text" placeholder="I need to…" aria-label="Add a task for today" autocapitalize="sentences" enterkeyhint="done" required>
+        <kbd class="desktop-key desktop-only" aria-hidden="true">N</kbd>
       </form>
+    </div>
+    <div class="scroll-container" id="taskScroll">
+      <div id="taskList" class="content-centerer"></div>
     </div>
   </main>
 
