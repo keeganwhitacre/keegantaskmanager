@@ -110,9 +110,10 @@
 #quickAddWrap .quick-add-btn-trigger { width: 34px; height: 34px; flex-shrink: 0; }
 
 .overlay { transition: none; }
-.sheet { visibility: hidden; transition: transform .28s cubic-bezier(.2,.9,.3,1), visibility 0s linear .28s; max-height: 88dvh; }
+.sheet { visibility: hidden; transition: transform .28s cubic-bezier(.2,.9,.3,1), visibility 0s linear .28s; max-height: 88dvh; overscroll-behavior-y: contain; }
 .sheet.open { visibility: visible; transition: transform .28s cubic-bezier(.2,.9,.3,1); }
-.sheet-heading { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; }
+.sheet.open.dragging { transition: none; }
+.sheet-heading { touch-action: none; display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; }
 .sheet-heading .sheet-title { margin: 0; }
 .handle { touch-action: none; width: 60px; margin-bottom: 16px; }
 .editor-option { display: flex; align-items: center; gap: 8px; color: var(--text-2); padding: 6px 0; font-size: 15px; }
