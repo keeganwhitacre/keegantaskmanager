@@ -129,7 +129,7 @@
     /* ── GLASS HUB NAVIGATION ── */
     .glass-nav-wrap {
       position: fixed; z-index: 90; pointer-events: none;
-      bottom: max(14px, var(--safe-bottom)); left: 0; width: 100%;
+      bottom: max(23px, var(--safe-bottom)); left: 0; width: 100%;
       display: flex; justify-content: center;
       transition: transform 0.4s cubic-bezier(0.16,1,0.3,1), opacity 0.3s;
     }
@@ -250,7 +250,7 @@
     /* ── FLOATING QUICK ADD ── */
     #quickAddWrap {
       position: fixed; 
-      bottom: calc(max(14px, var(--safe-bottom)) + 72px); left: 20px; right: 20px;
+      bottom: calc(max(23px, var(--safe-bottom)) + 77px); left: 20px; right: 20px;
       max-width: 720px; margin: 0 auto;
       background: rgba(255,255,255,0.42);
       backdrop-filter: blur(28px) saturate(210%); -webkit-backdrop-filter: blur(28px) saturate(210%);
@@ -320,18 +320,29 @@
 <body>
   <nav class="glass-nav-wrap" aria-label="Task views">
     <div class="glass-panel">
-      <button type="button" class="nav-btn" data-view="finished">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m8 12 2.5 2.5L16 9"/></svg>
-        <span>Finished</span>
-      </button>
-      <button type="button" class="nav-btn active" data-view="today" aria-current="page">
-        <svg viewBox="0 0 24 24"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 01-2 2H5a2 2 0 01-2-2V5a2 2 0 012-2h11"/></svg>
-        <span>Today</span>
-      </button>
-      <button type="button" class="nav-btn" data-view="upcoming">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
-        <span>Upcoming</span>
-      </button>
+      <div class="nav-slot">
+        <button type="button" class="nav-btn" data-view="finished" aria-label="Finished" title="Finished">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m8 12 2.5 2.5L16 9"/></svg>
+        </button>
+        <div class="nav-dot" aria-hidden="true"></div>
+      </div>
+      <div class="nav-slot">
+        <button type="button" class="nav-btn active" data-view="today" aria-label="Today" title="Today" aria-current="page">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 01-2 2H5a2 2 0 01-2-2V5a2 2 0 012-2h11"/></svg>
+        </button>
+        <div class="nav-dot" aria-hidden="true"></div>
+      </div>
+      <div class="nav-slot">
+        <button type="button" class="nav-btn" data-view="upcoming" aria-label="Upcoming" title="Upcoming">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+        </button>
+        <div class="nav-dot" aria-hidden="true"></div>
+      </div>
+      <div class="dock-bottom-actions">
+        <button class="dock-icon-btn" type="button" id="dockSettingsBtn" aria-label="Settings" title="Settings">
+          <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1h.09a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path></svg>
+        </button>
+      </div>
     </div>
   </nav>
 

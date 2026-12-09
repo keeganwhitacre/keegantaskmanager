@@ -4,6 +4,7 @@ import { ghFetch, ghPush, testGhConnection } from './sync.js';
 const byId = id => document.getElementById(id);
 const viewNames = { finished: 'Finished', today: 'Today', upcoming: 'Upcoming' };
 const taskList = byId('taskList');
+const taskScroll = byId('taskScroll');
 const tasksView = byId('tasksView');
 const nav = document.querySelector('.glass-nav-wrap');
 const quickAdd = byId('quickAddInput');
@@ -15,6 +16,7 @@ const leftIcon = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14 6-6 6
 const rightIcon = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m10 6 6 6-6 6"/></svg>';
 
 let currentView = 'today';
+let lastTaskScrollTop = 0;
 let hiddenCategories = new Set();
 try { hiddenCategories = new Set(JSON.parse(localStorage.getItem('kw_hidden_categories_v1')) || []); } catch {}
 let openedSheet = null;
@@ -321,7 +323,9 @@ function switchView(view) {
   currentView = view;
   tasksView.dataset.view = view;
   byId('viewTitle').textContent = viewNames[view];
-  byId('taskScroll').scrollTop = 0;
+  taskScroll.scrollTop = 0;
+  lastTaskScrollTop = 0;
+  nav.classList.remove('nav-scrolled-away');
   byId('quickAddWrap').hidden = view !== 'today';
   byId('filterBtn').hidden = view !== 'today';
   filterRow.hidden = true;
@@ -488,6 +492,13 @@ for (const sheet of document.querySelectorAll('.sheet')) {
   handle.addEventListener('pointercancel', () => { sheet.style.transform = ''; });
 }
 
+taskScroll.addEventListener('scroll', () => {
+  const top = taskScroll.scrollTop;
+  if (top !== lastTaskScrollTop) {
+    nav.classList.toggle('nav-scrolled-away', top > 50 && top > lastTaskScrollTop);
+    lastTaskScrollTop = top;
+  }
+}, { passive: true });
 nav.addEventListener('click', event => {
   const button = event.target.closest('[data-view]');
   if (button) switchView(button.dataset.view);
@@ -516,7 +527,7 @@ byId('mobileMoveBtn').addEventListener('click', () => {
 });
 byId('recurFrequency').addEventListener('change', updateRepeatField);
 for (const id of ['overlay', 'closeAddSheet', 'closeSettingsSheet']) byId(id).addEventListener('click', closeSheet);
-byId('settingsBtn').addEventListener('click', openSettings);
+for (const id of ['settingsBtn', 'dockSettingsBtn']) byId(id).addEventListener('click', openSettings);
 byId('filterBtn').addEventListener('click', () => {
   filterRow.hidden = !filterRow.hidden;
   byId('filterBtn').setAttribute('aria-expanded', !filterRow.hidden);
