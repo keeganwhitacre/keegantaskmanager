@@ -532,7 +532,7 @@ function openSheet(id, focusId) {
 function closeSheet() {
   if (!openedSheet) return;
   if (openedSheet.contains(document.activeElement)) document.activeElement.blur();
-  openedSheet.classList.remove('open');
+  openedSheet.classList.remove('open', 'dragging');
   openedSheet.style.transform = '';
   openedSheet.inert = true;
   openedSheet = null;
@@ -662,22 +662,55 @@ function openSettings() {
 }
 
 for (const sheet of document.querySelectorAll('.sheet')) {
-  const handle = sheet.querySelector('.handle');
-  let start = 0;
-  handle.addEventListener('pointerdown', event => {
-    if (event.pointerType === 'mouse') return;
-    start = event.clientY;
-    handle.setPointerCapture(event.pointerId);
-  });
-  handle.addEventListener('pointermove', event => {
-    if (handle.hasPointerCapture(event.pointerId)) sheet.style.transform = `translateY(${Math.max(0, event.clientY - start)}px)`;
-  });
-  handle.addEventListener('pointerup', event => {
-    if (!handle.hasPointerCapture(event.pointerId)) return;
+  let gesture = null;
+
+  function resetSheetDrag() {
+    gesture = null;
+    if (!sheet.classList.contains('dragging')) return;
+    sheet.classList.remove('dragging');
     sheet.style.transform = '';
-    if (event.clientY - start > 70) closeSheet();
-  });
-  handle.addEventListener('pointercancel', () => { sheet.style.transform = ''; });
+  }
+
+  sheet.addEventListener('touchstart', event => {
+    resetSheetDrag();
+    if (sheet !== openedSheet || sheet.scrollTop > 1 || event.touches.length !== 1
+      || event.target.closest('button, input, textarea, select, label, summary, a, [contenteditable]')) return;
+    const touch = event.touches[0];
+    gesture = { id: touch.identifier, x: touch.clientX, y: touch.clientY, started: event.timeStamp, dragging: false };
+  }, { passive: true });
+
+  sheet.addEventListener('touchmove', event => {
+    if (!gesture || sheet !== openedSheet) return;
+    if (event.touches.length !== 1) { resetSheetDrag(); return; }
+    const touch = event.touches[0];
+    if (touch.identifier !== gesture.id) return;
+    const down = touch.clientY - gesture.y;
+    const across = Math.abs(touch.clientX - gesture.x);
+    if (!gesture.dragging) {
+      if (Math.max(Math.abs(down), across) < 7) return;
+      if (down <= across || sheet.scrollTop > 1 || !event.cancelable) { resetSheetDrag(); return; }
+      gesture.dragging = true;
+      sheet.classList.add('dragging');
+    }
+    if (event.cancelable) event.preventDefault();
+    if (!reducedMotion.matches) sheet.style.transform = `translateY(${Math.max(0, down)}px)`;
+  }, { passive: false });
+
+  sheet.addEventListener('touchend', event => {
+    if (!gesture) return;
+    const touch = [...event.changedTouches].find(item => item.identifier === gesture.id);
+    if (!touch) return;
+    const down = touch.clientY - gesture.y;
+    const quickFlick = down >= 46 && event.timeStamp - gesture.started < 190;
+    if (sheet === openedSheet && gesture.dragging && (down >= 78 || quickFlick)) {
+      gesture = null;
+      closeSheet();
+    } else {
+      resetSheetDrag();
+    }
+  }, { passive: true });
+
+  sheet.addEventListener('touchcancel', resetSheetDrag, { passive: true });
 }
 
 taskScroll.addEventListener('scroll', () => {
