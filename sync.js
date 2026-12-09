@@ -1,135 +1,234 @@
-// ══════════════════════════════════════════════════════════════════
-// SYNC MODULE — Gist persistence
-// Fetch, push (debounced), offline queue
-// ══════════════════════════════════════════════════════════════════
+import { state, savePending, buildSyncPayload, applySyncPayload, on, emit } from './state.js';
 
-import {
-  state, savePending, buildSyncPayload, applySyncPayload,
-  saveLocal, saveBel, saveDash,
-  on, emit,
-} from './state.js';
+const OUTBOX_KEY = 'kw_sync_outbox_v1';
+const own = (object, key) => Object.hasOwn(object, key);
 
-const GH_API = 'https://api.github.com';
+let outbox = [];
+let previousTasks = new Map();
+let previousCategories;
+let syncing = null;
+let requested = false;
+let timer;
+let retryTimer;
+let localSaveFailed = false;
+let lastSyncedGist = '';
 
-function ghHeaders() {
-  return {
-    'Authorization':        'token ' + state.settings.ghToken,
-    'Content-Type':         'application/json',
-    'Accept':               'application/vnd.github.v3+json',
-    'X-GitHub-Api-Version': '2022-11-28',
-  };
+function connection() {
+  const { ghToken, ghGistId } = state.settings;
+  return ghToken && ghGistId ? {
+    id: ghGistId,
+    token: ghToken,
+    url: 'https://api.github.com/gists/' + encodeURIComponent(ghGistId),
+    headers: {
+      Authorization: 'token ' + ghToken,
+      'Content-Type': 'application/json',
+      Accept: 'application/vnd.github.v3+json',
+      'X-GitHub-Api-Version': '2022-11-28',
+    },
+  } : null;
 }
 
-function gistUrl() {
-  return GH_API + '/gists/' + state.settings.ghGistId;
+function showSync(status, detail = '') {
+  const indicator = document.getElementById('syncBar');
+  document.getElementById('syncMsg').textContent = {
+    local: 'Saved locally', syncing: 'Syncing…', synced: 'Synced', error: 'Saved locally', storage: 'Local save failed',
+  }[status];
+  indicator.dataset.status = status;
+  indicator.title = detail;
 }
 
-// ── SYNC STATUS UI ──
-let syncTimer = null;
-
-function showSync(type, msg) {
-  if (type === 'syncing' || type === 'success') return;
-  const bar = document.getElementById('syncBar');
-  bar.className = 'sync-bar show ' + type;
-  document.getElementById('syncMsg').textContent = msg;
-  if (syncTimer) clearTimeout(syncTimer);
-  syncTimer = setTimeout(() => { bar.classList.remove('show'); }, 4000);
+function restingStatus() {
+  if (localSaveFailed) return showSync('storage', 'Keep this page open and free up browser storage.');
+  if (connection()?.id === lastSyncedGist && !outbox.length && navigator.onLine) return showSync('synced');
+  showSync('local', connection() ? 'Changes will sync when connected.' : 'GitHub sync is off.');
 }
 
-// ── FETCH (pull from Gist) ──
-let ghPushQueued = false;
+function storeOutbox() {
+  try {
+    localStorage.setItem(OUTBOX_KEY, JSON.stringify(outbox));
+  } catch {
+    localSaveFailed = true;
+    restingStatus();
+    return false;
+  }
+  localSaveFailed = false;
+  savePending(outbox.length > 0);
+  return true;
+}
 
-function ghFetch(retries) {
-  if (!state.settings.ghToken || !state.settings.ghGistId) return;
-  retries = retries || 0;
+function tasksById(tasks) {
+  return new Map(tasks.map(task => [task.id, task]));
+}
 
-  fetch(gistUrl(), { headers: ghHeaders() })
-    .then(r => {
-      if (r.status === 404) { state._shaLoaded = true; ghPush(); return null; }
-      if (r.status === 401 || r.status === 403) { state._shaLoaded = true; showSync('error', 'Auth failed — check token'); return null; }
-      if (!r.ok) throw new Error(r.status);
-      return r.json();
-    })
-    .then(d => {
-      if (!d) return;
-      state._shaLoaded = true;
+function captureLocalChanges() {
+  const tasks = tasksById(state.tasks);
+  const changes = [];
+  for (const [id, task] of tasks) {
+    const before = previousTasks.get(id);
+    const keys = before && [...new Set([...Object.keys(before), ...Object.keys(task)])]
+      .filter(key => JSON.stringify(before[key]) !== JSON.stringify(task[key]));
+    if (!before || keys.length) changes.push({ id, task, keys });
+  }
+  for (const id of previousTasks.keys()) {
+    if (!tasks.has(id)) changes.push({ id, task: null });
+  }
+  const categories = state.settings.customCats;
+  const categoriesChanged = JSON.stringify(categories) !== JSON.stringify(previousCategories);
+  previousTasks = tasks;
+  previousCategories = categories;
+  if (!changes.length && !categoriesChanged) return;
+  outbox.push({ changes, ...(categoriesChanged ? { categories } : {}) });
+  storeOutbox();
+}
 
-      const dec = JSON.parse(d.files['tasks.json'].content);
-      applySyncPayload(dec);
-
-      const sp = document.getElementById('scratchpad');
-      if (sp && document.activeElement !== sp) sp.value = state.scratchpad;
-
-      emit('data-pulled');
-
-      if (ghPushQueued) { ghPush(); } else { savePending(false); }
-    })
-    .catch(() => {
-      state._shaLoaded = true;
-      if (retries < 1 && navigator.onLine) {
-        setTimeout(() => { ghFetch(1); }, 3000);
+function mergePayload(payload, batches) {
+  const base = Array.isArray(payload) ? { tasks: payload } : payload;
+  let tasks = tasksById(base.tasks);
+  const settings = { ...base.settings };
+  for (const batch of batches) {
+    const added = new Map();
+    for (const { id, task, keys } of batch.changes) {
+      if (!task) {
+        tasks.delete(id);
+      } else if (!tasks.has(id)) {
+        added.set(id, task);
+      } else if (!keys) {
+        tasks.set(id, task);
       } else {
-        showSync(
-          navigator.onLine ? 'error' : 'offline',
-          navigator.onLine ? 'Sync failed' : 'Offline — saved locally'
-        );
+        const updated = { ...tasks.get(id) };
+        for (const key of keys) {
+          if (own(task, key)) updated[key] = task[key];
+          else delete updated[key];
+        }
+        tasks.set(id, updated);
       }
+    }
+    if (added.size) tasks = new Map([...added, ...tasks]);
+    if (own(batch, 'categories')) settings.customCats = batch.categories;
+  }
+  return { ...base, tasks: [...tasks.values()], settings };
+}
+
+function acceptPayload(payload) {
+  const beforeTasks = state.tasks;
+  const beforeCategories = state.settings.customCats;
+  applySyncPayload(mergePayload(payload, outbox));
+  previousTasks = tasksById(state.tasks);
+  previousCategories = state.settings.customCats;
+  if (JSON.stringify(beforeTasks) !== JSON.stringify(state.tasks)
+    || JSON.stringify(beforeCategories) !== JSON.stringify(previousCategories)) emit('data-pulled');
+}
+
+function initSync() {
+  let stored = null;
+  try { stored = JSON.parse(localStorage.getItem(OUTBOX_KEY)); } catch {}
+  if (Array.isArray(stored)) {
+    outbox = stored;
+    if (outbox.length) acceptPayload(buildSyncPayload());
+  } else if (state.pendingSync || !connection()) {
+    // Older builds only recorded a boolean. Recover their local copies by ID.
+    outbox = [{
+      changes: state.tasks.map(task => ({ id: task.id, task })),
+      ...(state.settings.customCats ? { categories: state.settings.customCats } : {}),
+    }].filter(batch => batch.changes.length || own(batch, 'categories'));
+    storeOutbox();
+  }
+  previousTasks = tasksById(state.tasks);
+  previousCategories = state.settings.customCats;
+  restingStatus();
+}
+
+async function loadGist(config) {
+  const response = await fetch(config.url, { headers: config.headers, cache: 'no-store' });
+  if (!response.ok) throw new Error('GitHub returned ' + response.status + '.');
+  const gist = await response.json();
+  const file = gist.files?.['tasks.json'];
+  if (!file) return { tasks: [] };
+  let content = file.content;
+  if (file.truncated) {
+    const url = new URL(file.raw_url);
+    if (url.origin !== 'https://gist.githubusercontent.com') throw new Error('Unexpected GitHub file URL.');
+    const raw = await fetch(url, { cache: 'no-store' });
+    if (!raw.ok) throw new Error('Could not read the full task file.');
+    content = await raw.text();
+  }
+  const payload = JSON.parse(content);
+  if (!Array.isArray(payload) && !Array.isArray(payload?.tasks)) throw new Error('The sync file is invalid.');
+  return payload;
+}
+
+function stillConnected(config) {
+  const current = connection();
+  return config.id === current?.id && config.token === current.token;
+}
+
+async function syncRound(config) {
+  showSync('syncing');
+  const remote = await loadGist(config);
+  if (!stillConnected(config)) return;
+  const count = outbox.length;
+  const merged = mergePayload(remote, outbox);
+  if (count) {
+    const response = await fetch(config.url, {
+      method: 'PATCH',
+      headers: config.headers,
+      body: JSON.stringify({ files: { 'tasks.json': {
+        content: JSON.stringify({ ...merged, updated: new Date().toISOString() }, null, 2),
+      } } }),
     });
+    if (!response.ok) throw new Error('GitHub returned ' + response.status + '.');
+    if (!stillConnected(config)) return;
+    outbox.splice(0, count);
+    storeOutbox();
+  }
+  lastSyncedGist = config.id;
+  acceptPayload(merged);
 }
 
-// ── PUSH (write to Gist) ──
-function ghPushNow() {
-  if (!state.settings.ghToken || !state.settings.ghGistId) {
-    savePending(true);
-    return;
-  }
-  if (!navigator.onLine) {
-    savePending(true);
-    showSync('offline', 'Offline — will sync when reconnected');
-    return;
-  }
-  if (!state._shaLoaded) {
-    ghPushQueued = true;
-    return;
-  }
-  ghPushQueued = false;
-  showSync('syncing', 'Saving…');
-
-  const payload = buildSyncPayload();
-  const body = JSON.stringify({
-    files: { 'tasks.json': { content: JSON.stringify(payload, null, 2) } }
-  });
-
-  fetch(gistUrl(), { method: 'PATCH', headers: ghHeaders(), body })
-    .then(r => { if (!r.ok) throw new Error(r.status); return r.json(); })
-    .then(() => { savePending(false); showSync('success', 'Saved'); })
-    .catch(() => { savePending(true); showSync('error', 'Save failed — stored locally'); });
+function ghFetch() {
+  clearTimeout(timer);
+  clearTimeout(retryTimer);
+  requested = true;
+  if (syncing) return syncing;
+  syncing = (async () => {
+    while (requested) {
+      requested = false;
+      const config = connection();
+      if (!config || !navigator.onLine) break;
+      try {
+        await syncRound(config);
+      } catch (error) {
+        if (stillConnected(config)) {
+          showSync('error', error.message + ' Tap Sync to retry.');
+          retryTimer = setTimeout(ghFetch, 30000);
+          return;
+        }
+      }
+    }
+    restingStatus();
+  })().finally(() => { syncing = null; if (requested) ghFetch(); });
+  return syncing;
 }
 
-// Debounced public entry point
-let ghPushDebounceTimer = null;
-
-function ghPush(immediate) {
-  if (immediate) {
-    if (ghPushDebounceTimer) { clearTimeout(ghPushDebounceTimer); ghPushDebounceTimer = null; }
-    ghPushNow();
-    return;
-  }
-  if (ghPushDebounceTimer) clearTimeout(ghPushDebounceTimer);
-  ghPushDebounceTimer = setTimeout(() => { ghPushDebounceTimer = null; ghPushNow(); }, 2500);
+function ghPush() {
+  captureLocalChanges();
+  if (!connection() || !navigator.onLine) { restingStatus(); return; }
+  restingStatus();
+  clearTimeout(timer);
+  timer = setTimeout(ghFetch, 900);
 }
 
-// ── CONNECTION TEST ──
-function testGhConnection() {
-  if (!state.settings.ghToken || !state.settings.ghGistId) return Promise.resolve(false);
-  return fetch(gistUrl(), { headers: ghHeaders() })
-    .then(r => r.ok)
-    .catch(() => false);
+async function testGhConnection() {
+  const config = connection();
+  if (!config) return false;
+  try { await loadGist(config); return stillConnected(config); } catch { return false; }
 }
 
-// ── WIRE UP ──
-on('request-sync', () => { ghPush(); });
-window.addEventListener('online', () => { if (state.pendingSync) ghPush(true); });
+on('request-sync', ghPush);
+window.addEventListener('online', ghFetch);
+window.addEventListener('offline', restingStatus);
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden && connection()) ghFetch();
+});
 
-// ── EXPORTS ──
-export { ghFetch, ghPush, testGhConnection, showSync };
+export { ghFetch, ghPush, initSync, restingStatus, testGhConnection };

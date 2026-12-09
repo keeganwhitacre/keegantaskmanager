@@ -349,8 +349,14 @@
   <main id="tasksView" data-view="today">
     <header class="header content-centerer">
       <div class="header-top">
-        <h1 class="app-title" id="viewTitle">Today</h1>
+        <div class="view-heading">
+          <h1 class="app-title" id="viewTitle">Today</h1>
+          <div class="sync-indicator" id="syncBar" role="status"><span id="syncMsg">Saved locally</span></div>
+        </div>
         <div class="header-actions">
+          <button type="button" class="icon-btn" id="reorderBtn" aria-label="Reorder Today" aria-pressed="false" title="Reorder Today" hidden>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5v14m-3-3 3 3 3-3M17 19V5m-3 3 3-3 3 3"/></svg>
+          </button>
           <button type="button" class="icon-btn" id="filterBtn" aria-label="Filter by category" aria-expanded="false" title="Filter by category">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M7 12h10m-7 5h4"/></svg>
           </button>
@@ -380,7 +386,6 @@
     </div>
   </main>
 
-  <div class="sync-bar" id="syncBar" role="status"><span id="syncMsg"></span></div>
   <div class="toast" id="toast"><span id="toastMessage" role="status"></span><button type="button" id="undoBtn" hidden>Undo</button></div>
   <div class="overlay" id="overlay" hidden></div>
 

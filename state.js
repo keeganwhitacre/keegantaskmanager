@@ -90,6 +90,7 @@ function showToast(message, undo) {
   button.hidden = !undo;
   button.onclick = undo || null;
   toast.classList.add('show');
+  toast.classList.toggle('undo-toast', Boolean(undo));
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => {
     toast.classList.remove('show');

@@ -1,5 +1,5 @@
 import { KEYS, CAT_LABEL, state, uid, esc, fmtShort, showToast, on, loadLocal, saveLocal, saveSettings, updateCategories } from './state.js';
-import { ghFetch, ghPush, testGhConnection } from './sync.js';
+import { ghFetch, ghPush, initSync, restingStatus, testGhConnection } from './sync.js';
 
 const byId = id => document.getElementById(id);
 const viewNames = { finished: 'Finished', today: 'Today', upcoming: 'Upcoming' };
@@ -21,12 +21,96 @@ let hiddenCategories = new Set();
 try { hiddenCategories = new Set(JSON.parse(localStorage.getItem('kw_hidden_categories_v1')) || []); } catch {}
 let openedSheet = null;
 let previousFocus = null;
+let editingOrder = false;
+let initialTaskFields;
 
 function localISO(date = new Date()) {
   const year = date.getFullYear();
   const month = String(date.getMonth() + 1).padStart(2, '0');
   const day = String(date.getDate()).padStart(2, '0');
   return `${year}-${month}-${day}`;
+}
+
+function calendarDate(offset) {
+  const date = new Date();
+  date.setDate(date.getDate() + offset);
+  return localISO(date);
+}
+
+function todayTasks(today) {
+  return state.tasks.filter(task => taskView(task, today) === 'today').sort((a, b) =>
+    (a.todayOrder ?? -1) - (b.todayOrder ?? -1)
+      || Number(b.priority === 'hi') - Number(a.priority === 'hi')
+      || (a.due || '9999').localeCompare(b.due || '9999'));
+}
+
+function moveTaskInToday(from, to, after = false) {
+  if (from === to) return;
+  const all = todayTasks(localISO());
+  const visible = [...taskList.querySelectorAll('.task-wrap')].map(row => row.dataset.taskId);
+  if (!visible.includes(from) || !visible.includes(to)) return;
+  const ordered = visible.filter(id => id !== from);
+  ordered.splice(ordered.indexOf(to) + Number(after), 0, from);
+  const onScreen = new Set(visible);
+  const merged = all.map(task => onScreen.has(task.id) ? ordered.shift() : task.id);
+  const ranks = new Map(merged.map((id, index) => [id, index]));
+  state.tasks = state.tasks.map(task => {
+    const rank = ranks.get(task.id);
+    return rank === undefined || rank === task.todayOrder ? task : { ...task, todayOrder: rank };
+  });
+  ghPush();
+  saveLocal();
+  render();
+  [...taskList.querySelectorAll('.task-wrap')].find(row => row.dataset.taskId === from)
+    ?.querySelector('.task-reorder').focus({ preventScroll: true });
+}
+
+function attachReorder(row, handle) {
+  const id = row.dataset.taskId;
+  let target = null;
+  let after = false;
+  let pointer = null;
+  function clearTarget() {
+    target?.classList.remove('drop-before', 'drop-after');
+    target = null;
+  }
+  handle.addEventListener('pointerdown', event => {
+    if (!event.isPrimary || event.button !== 0) return;
+    pointer = event.pointerId;
+    handle.setPointerCapture(pointer);
+    row.classList.add('dragging-task');
+  });
+  handle.addEventListener('pointermove', event => {
+    if (event.pointerId !== pointer) return;
+    clearTarget();
+    const scroller = taskScroll.getBoundingClientRect();
+    if (event.clientY > scroller.bottom - 36) taskScroll.scrollTop += 14;
+    if (event.clientY < scroller.top + 36) taskScroll.scrollTop -= 14;
+    const under = document.elementFromPoint(event.clientX, event.clientY)?.closest('.task-wrap');
+    if (!under || under === row) return;
+    target = under;
+    const bounds = target.getBoundingClientRect();
+    after = event.clientY > bounds.top + bounds.height / 2;
+    target.classList.add(after ? 'drop-after' : 'drop-before');
+  });
+  function end(event) {
+    if (event.pointerId !== pointer) return;
+    pointer = null;
+    const other = target?.dataset.taskId;
+    clearTarget();
+    row.classList.remove('dragging-task');
+    if (other && event.type === 'pointerup') moveTaskInToday(id, other, after);
+  }
+  handle.addEventListener('pointerup', end);
+  handle.addEventListener('pointercancel', end);
+  handle.addEventListener('lostpointercapture', end);
+  handle.addEventListener('keydown', event => {
+    if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
+    event.preventDefault();
+    const down = event.key === 'ArrowDown';
+    const neighbor = down ? row.nextElementSibling : row.previousElementSibling;
+    if (neighbor) moveTaskInToday(id, neighbor.dataset.taskId, down);
+  });
 }
 
 function taskView(task, today) {
@@ -54,8 +138,8 @@ function nextDue(baseISO, { freq, interval }) {
 }
 
 function persistTasks(message, undo, renderDelay = 0) {
-  saveLocal();
   ghPush();
+  saveLocal();
   if (renderDelay) setTimeout(render, renderDelay);
   else render();
   showToast(message, undo);
@@ -79,6 +163,7 @@ function performTaskAction(id, action, renderDelay) {
           next = { ...original, id: uid(), due, pinnedToday: false, pomodoros: 0 };
           delete next.placement;
           delete next.completedAt;
+          delete next.todayOrder;
           delete task.recur;
         }
       }
@@ -105,8 +190,19 @@ function performTaskAction(id, action, renderDelay) {
   persistTasks(message, () => {
     const currentIndex = state.tasks.findIndex(item => item.id === id);
     if (action === 'delete' && currentIndex === -1) state.tasks.splice(index, 0, original);
-    if (state.tasks[currentIndex] === task) state.tasks[currentIndex] = original;
-    if (next) state.tasks = state.tasks.filter(item => item !== next);
+    const current = state.tasks[currentIndex];
+    if (current && action !== 'delete') {
+      const restored = { ...current };
+      for (const key of ['done', 'completedAt', 'pinnedToday', 'placement', 'recur']) {
+        if (JSON.stringify(task[key]) === JSON.stringify(original[key])
+          || JSON.stringify(current[key]) !== JSON.stringify(task[key])) continue;
+        if (Object.hasOwn(original, key)) restored[key] = original[key];
+        else delete restored[key];
+      }
+      state.tasks[currentIndex] = restored;
+    }
+    if (next) state.tasks = state.tasks.filter(item => item.id !== next.id
+      || Object.keys(item).some(key => JSON.stringify(item[key]) !== JSON.stringify(next[key])));
     persistTasks('Undone');
   }, renderDelay);
 }
@@ -115,37 +211,44 @@ function categoryClass(key) {
   return 'cat-' + key.replace(/[^a-z0-9_-]/g, '_');
 }
 
-function makeTaskRow(task, today) {
+function makeTaskRow(task, today, tomorrow) {
   const wrap = document.createElement('div');
   wrap.className = 'task-wrap';
+  wrap.dataset.taskId = task.id;
   const row = document.createElement('div');
   row.className = `task${task.priority === 'hi' ? ' hi' : ''}${task.done ? ' done' : ''}`;
 
   const categories = (task.categories || []).map(key =>
     `<span class="cat ${categoryClass(key)}">${esc(CAT_LABEL[key] || key)}</span>`).join('');
   const date = new Date(task.due + 'T00:00:00');
-  const dateLabel = Number.isFinite(date.getTime()) ? fmtShort(date) : task.due;
+  const dateLabel = task.due === today ? 'today' : task.due === tomorrow ? 'tomorrow'
+    : Number.isFinite(date.getTime()) ? fmtShort(date) : task.due;
   const dueStatus = task.due < today ? 'overdue' : task.due === today ? 'today' : '';
   const due = task.due ? `<span class="due ${dueStatus}">Due ${esc(dateLabel)}</span>` : '';
-  const repeat = task.recur ? '<span aria-label="Repeating task" title="Repeating task">↻</span>' : '';
-  const note = task.note ? `<div class="note${task.noteIsMono ? ' note-mono' : ''}">${esc(task.note)}</div>` : '';
+  const repeat = task.recur ? '<span class="task-repeat" aria-label="Repeating task" title="Repeating task">↻</span>' : '';
+  const title = task.title || task.text || 'Untitled task';
   const moveAction = currentView === 'today' ? 'upcoming' : 'today';
 
   row.innerHTML = `
     <button type="button" class="task-cb" aria-label="${task.done ? 'Restore task' : 'Finish task'}"></button>
     <div class="task-body">
-      <div class="task-title"><button type="button" class="task-title-button">${esc(task.title || task.text || 'Untitled task')}</button></div>
-      ${note}<div class="task-meta">${categories}${repeat}${due}</div>
+      <div class="task-title"><button type="button" class="task-title-button">${esc(title)}</button></div>
+      <div class="task-meta">${due}${repeat}${categories}</div>
     </div>
-    <button class="task-move" type="button">Move to ${viewNames[moveAction]}</button>`;
+    <button class="task-move" type="button">Move to ${viewNames[moveAction]}</button>
+    ${editingOrder ? '<button class="task-reorder" type="button" title="Drag or use arrow keys"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 8h12M6 12h12M6 16h12"/></svg></button>' : ''}`;
 
   row.querySelector('.task-cb').addEventListener('click', () => performTaskAction(task.id, task.done ? 'restore' : 'finish'));
   row.querySelector('.task-move').addEventListener('click', () => performTaskAction(task.id, moveAction));
   row.addEventListener('click', event => {
-    if (!event.target.closest('.task-cb, .task-move')) openTaskEditor(task);
+    if (!event.target.closest('.task-cb, .task-move, .task-reorder')) openTaskEditor(task);
   });
 
-  if (currentView === 'today') {
+  if (editingOrder) {
+    const handle = row.querySelector('.task-reorder');
+    handle.setAttribute('aria-label', 'Reorder ' + title);
+    attachReorder(wrap, handle);
+  } else if (currentView === 'today') {
     attachSwipe(wrap, row, task.id, { action: 'finish', label: 'Finish', icon: finishIcon }, { action: 'upcoming', label: 'Upcoming', icon: rightIcon });
   } else if (currentView === 'upcoming') {
     attachSwipe(wrap, row, task.id, { action: 'today', label: 'Today', icon: leftIcon });
@@ -221,8 +324,13 @@ function attachSwipe(wrap, row, id, left, right) {
     if (target) {
       committed = true;
       row.style.transform = `translateX(${distance < 0 ? -100 : 100}%)`;
-      const delay = matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 150;
-      performTaskAction(id, target.action, delay);
+      const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+      if (!reduceMotion) {
+        wrap.style.height = wrap.getBoundingClientRect().height + 'px';
+        wrap.classList.add('leaving');
+        requestAnimationFrame(() => { wrap.style.height = '0px'; });
+      }
+      performTaskAction(id, target.action, reduceMotion ? 0 : 240);
     } else {
       row.style.transform = '';
       hints.forEach(hint => { if (hint) hint.style.opacity = 0; });
@@ -284,18 +392,20 @@ function rebuildCategories() {
 
 function render() {
   const today = localISO();
+  const tomorrow = calendarDate(1);
   const query = search.value.trim().toLowerCase();
-  const tasks = state.tasks.filter(task => taskView(task, today) === currentView)
+  const tasks = (currentView === 'today' ? todayTasks(today)
+    : state.tasks.filter(task => taskView(task, today) === currentView))
     .filter(task => currentView !== 'today' || !(task.categories || []).some(key => hiddenCategories.has(key) && CAT_LABEL[key]))
     .filter(task => !query || [task.title || task.text, task.note, ...(task.categories || []).map(key => CAT_LABEL[key])]
       .join(' ').toLowerCase().includes(query));
   if (currentView === 'finished') {
     tasks.sort((a, b) => (b.completedAt || '').localeCompare(a.completedAt || ''));
-  } else {
-    tasks.sort((a, b) => Number(b.priority === 'hi') - Number(a.priority === 'hi')
-      || (a.due || '9999').localeCompare(b.due || '9999'));
+  } else if (currentView === 'upcoming') {
+    tasks.sort((a, b) => (a.due || '9999').localeCompare(b.due || '9999'));
   }
 
+  byId('reorderBtn').hidden = currentView !== 'today' || (tasks.length < 2 && !editingOrder);
   updateFilters();
   if (!tasks.length) {
     const empty = document.createElement('div');
@@ -316,16 +426,38 @@ function render() {
     return;
   }
 
-  const section = document.createElement('div');
-  section.className = 'section';
-  const rows = document.createElement('div');
-  rows.append(...tasks.map(task => makeTaskRow(task, today)));
-  section.append(rows);
-  taskList.replaceChildren(section);
+  const week = calendarDate(7);
+  const groups = currentView === 'upcoming' ? [
+    ['Due or overdue', tasks.filter(task => task.due && task.due <= today)],
+    ['Tomorrow', tasks.filter(task => task.due === tomorrow)],
+    ['This week', tasks.filter(task => task.due > tomorrow && task.due <= week)],
+    ['Later', tasks.filter(task => task.due > week)],
+    ['Someday', tasks.filter(task => !task.due)],
+  ] : [['', tasks]];
+  taskList.replaceChildren(...groups.filter(([, items]) => items.length).map(([label, items]) => {
+    const section = document.createElement('section');
+    section.className = 'section';
+    if (label) {
+      const heading = document.createElement('h2');
+      heading.textContent = label;
+      section.append(heading);
+    }
+    const rows = document.createElement('div');
+    rows.append(...items.map(task => makeTaskRow(task, today, tomorrow)));
+    section.append(rows);
+    return section;
+  }));
+}
+
+function setReorderMode(active) {
+  editingOrder = active;
+  tasksView.classList.toggle('reordering', active);
+  byId('reorderBtn').setAttribute('aria-pressed', active);
 }
 
 function switchView(view) {
   currentView = view;
+  setReorderMode(false);
   tasksView.dataset.view = view;
   byId('viewTitle').textContent = viewNames[view];
   taskScroll.scrollTop = 0;
@@ -415,28 +547,40 @@ function openTaskEditor(task) {
     chip.addEventListener('click', () => setSelected(!chip.classList.contains('active')));
     return chip;
   }));
+  initialTaskFields = readTaskFields();
   openSheet('addSheet', task ? 'closeAddSheet' : 'taskTitleInput');
+}
+
+function readTaskFields() {
+  const freq = byId('recurFrequency').value;
+  return {
+    title: titleInput.value.trim(),
+    note: byId('taskNoteInput').value.trim(),
+    due: byId('taskDueInput').value,
+    priority: byId('highPriority').checked ? 'hi' : 'md',
+    categories: [...byId('catRow').querySelectorAll('.active')].map(chip => chip.dataset.key),
+    recur: freq ? { freq, interval: Number(byId('recurInterval').value) || 1 } : null,
+  };
 }
 
 function saveTask(event) {
   event.preventDefault();
-  const title = titleInput.value.trim();
-  if (!title) return;
+  const fields = readTaskFields();
+  if (!fields.title) return;
   const index = state.tasks.findIndex(task => task.id === state.editingId);
   const original = state.tasks[index];
   if (state.editingId !== null && !original) { closeSheet(); render(); return; }
-  const task = {
-    ...(original || { id: uid(), pinnedToday: true, done: false, pomodoros: 0 }),
-    title,
-    note: byId('taskNoteInput').value.trim(),
-    due: byId('taskDueInput').value,
-    priority: byId('highPriority').checked ? 'hi' : 'md',
-    categories: [...(original?.categories || []).filter(key => !Object.hasOwn(CAT_LABEL, key)),
-      ...[...byId('catRow').querySelectorAll('.active')].map(chip => chip.dataset.key)],
-  };
-  const freq = byId('recurFrequency').value;
-  if (freq) task.recur = { freq, interval: Number(byId('recurInterval').value) || 1 };
-  else delete task.recur;
+  const task = original ? { ...original } : { id: uid(), pinnedToday: true, done: false, pomodoros: 0 };
+  for (const [key, value] of Object.entries(fields)) {
+    if (original && JSON.stringify(value) === JSON.stringify(initialTaskFields[key])) continue;
+    if (key === 'categories') {
+      task.categories = [...(original?.categories || []).filter(category => !Object.hasOwn(CAT_LABEL, category)), ...value];
+    } else if (key === 'recur' && !value) {
+      delete task.recur;
+    } else {
+      task[key] = value;
+    }
+  }
   if (original) state.tasks[index] = task;
   else {
     state.tasks.unshift(task);
@@ -533,6 +677,10 @@ byId('mobileMoveBtn').addEventListener('click', () => {
 byId('recurFrequency').addEventListener('change', updateRepeatField);
 for (const id of ['overlay', 'closeAddSheet', 'closeSettingsSheet']) byId(id).addEventListener('click', closeSheet);
 for (const id of ['settingsBtn', 'dockSettingsBtn']) byId(id).addEventListener('click', openSettings);
+byId('reorderBtn').addEventListener('click', () => {
+  setReorderMode(!editingOrder);
+  render();
+});
 byId('filterBtn').addEventListener('click', () => {
   filterRow.hidden = !filterRow.hidden;
   byId('filterBtn').setAttribute('aria-expanded', !filterRow.hidden);
@@ -559,6 +707,7 @@ byId('saveSettingsBtn').addEventListener('click', async () => {
   saveSettings(false);
   if (!state.settings.ghGistId || !state.settings.ghToken) {
     byId('ghStatusText').textContent = 'Sync is off';
+    restingStatus();
     return;
   }
   byId('ghStatusText').textContent = 'Testing connection…';
@@ -589,6 +738,7 @@ on('data-pulled', () => { rebuildCategories(); render(); });
 document.addEventListener('visibilitychange', () => { if (!document.hidden) render(); });
 
 loadLocal();
+initSync();
 applyTheme(document.documentElement.dataset.theme);
 rebuildCategories();
 switchView('today');
