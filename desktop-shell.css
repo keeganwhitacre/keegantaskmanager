@@ -184,3 +184,44 @@
 @media (prefers-reduced-motion: reduce) {
   .task.moving, .task-wrap.leaving, .sheet, .sheet.open, .glass-nav-wrap, .nav-btn, .nav-btn svg, .nav-dot { transition: none; }
 }
+
+.task-title-button:focus-visible, .task-reorder:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+  border-radius: 5px;
+}
+
+.shortcut-list h3 {
+  margin-top: 18px;
+  margin-bottom: 6px;
+  color: var(--text-1);
+  font-size: 14px;
+}
+
+.shortcut-list dl {
+  display: grid;
+  grid-template-columns: minmax(0, 42%) minmax(0, 1fr);
+  gap: 6px 12px;
+  align-items: start;
+}
+
+.shortcut-list dt {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.shortcut-list dd {
+  padding-top: 3px;
+  color: var(--text-2);
+  font-size: 13px;
+}
+
+.shortcut-list kbd {
+  padding: 2px 6px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--bg-input);
+  color: var(--text-1);
+  font-size: 11px;
+}

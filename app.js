@@ -3,6 +3,8 @@ import { ghFetch, ghPush, initSync, restingStatus, testGhConnection } from './sy
 
 const byId = id => document.getElementById(id);
 const viewNames = { finished: 'Finished', today: 'Today', upcoming: 'Upcoming' };
+const viewOrder = Object.keys(viewNames);
+const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 const taskList = byId('taskList');
 const taskScroll = byId('taskScroll');
 const tasksView = byId('tasksView');
@@ -23,6 +25,9 @@ let openedSheet = null;
 let previousFocus = null;
 let editingOrder = false;
 let initialTaskFields;
+let listTransition;
+let shortcutKeysEnabled = true;
+try { shortcutKeysEnabled = localStorage.getItem('kw_shortcuts_enabled') !== 'false'; } catch {}
 
 function localISO(date = new Date()) {
   const year = date.getFullYear();
@@ -62,7 +67,7 @@ function moveTaskInToday(from, to, after = false) {
   saveLocal();
   render();
   [...taskList.querySelectorAll('.task-wrap')].find(row => row.dataset.taskId === from)
-    ?.querySelector('.task-reorder').focus({ preventScroll: true });
+    ?.querySelector('.task-reorder')?.focus({ preventScroll: true });
 }
 
 function attachReorder(row, handle) {
@@ -241,7 +246,7 @@ function makeTaskRow(task, today, tomorrow) {
   row.querySelector('.task-cb').addEventListener('click', () => performTaskAction(task.id, task.done ? 'restore' : 'finish'));
   row.querySelector('.task-move').addEventListener('click', () => performTaskAction(task.id, moveAction));
   row.addEventListener('click', event => {
-    if (!event.target.closest('.task-cb, .task-move, .task-reorder')) openTaskEditor(task);
+    if (!event.target.closest('.task-cb, .task-move, .task-reorder')) openTaskEditor(task, event.detail === 0);
   });
 
   if (editingOrder) {
@@ -324,13 +329,12 @@ function attachSwipe(wrap, row, id, left, right) {
     if (target) {
       committed = true;
       row.style.transform = `translateX(${distance < 0 ? -100 : 100}%)`;
-      const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
-      if (!reduceMotion) {
+      if (!reducedMotion.matches) {
         wrap.style.height = wrap.getBoundingClientRect().height + 'px';
         wrap.classList.add('leaving');
         requestAnimationFrame(() => { wrap.style.height = '0px'; });
       }
-      performTaskAction(id, target.action, reduceMotion ? 0 : 240);
+      performTaskAction(id, target.action, reducedMotion.matches ? 0 : 240);
     } else {
       row.style.transform = '';
       hints.forEach(hint => { if (hint) hint.style.opacity = 0; });
@@ -390,6 +394,29 @@ function rebuildCategories() {
   updateFilters();
 }
 
+function taskRows() {
+  return [...taskList.querySelectorAll('.task-wrap:not(.leaving)')];
+}
+
+function focusRow(row) {
+  (row?.querySelector(editingOrder ? '.task-reorder' : '.task-title-button') || byId('viewTitle')).focus();
+}
+
+function replaceTaskList(...nodes) {
+  const active = document.activeElement;
+  const oldRow = active.closest('.task-wrap');
+  const index = oldRow ? taskRows().indexOf(oldRow) : -1;
+  taskList.replaceChildren(...nodes);
+  if (!oldRow) return;
+  const rows = taskRows();
+  const row = rows.find(item => item.dataset.taskId === oldRow.dataset.taskId)
+    || rows[Math.max(0, Math.min(index, rows.length - 1))];
+  const control = ['task-title-button', 'task-cb', 'task-move', 'task-reorder'].find(cls => active.classList.contains(cls));
+  const replacement = control && row?.querySelector('.' + control);
+  if (replacement?.getClientRects().length) replacement.focus();
+  else focusRow(row);
+}
+
 function render() {
   const today = localISO();
   const tomorrow = calendarDate(1);
@@ -422,7 +449,7 @@ function render() {
       button.addEventListener('click', () => quickAdd.focus());
       empty.append(document.createElement('br'), button);
     }
-    taskList.replaceChildren(empty);
+    replaceTaskList(empty);
     return;
   }
 
@@ -434,7 +461,7 @@ function render() {
     ['Later', tasks.filter(task => task.due > week)],
     ['Someday', tasks.filter(task => !task.due)],
   ] : [['', tasks]];
-  taskList.replaceChildren(...groups.filter(([, items]) => items.length).map(([label, items]) => {
+  replaceTaskList(...groups.filter(([, items]) => items.length).map(([label, items]) => {
     const section = document.createElement('section');
     section.className = 'section';
     if (label) {
@@ -456,6 +483,9 @@ function setReorderMode(active) {
 }
 
 function switchView(view) {
+  const direction = Math.sign(viewOrder.indexOf(view) - viewOrder.indexOf(currentView));
+  listTransition?.cancel();
+  if (document.activeElement.closest('.task-wrap')) byId('viewTitle').focus({ preventScroll: true });
   currentView = view;
   setReorderMode(false);
   tasksView.dataset.view = view;
@@ -477,6 +507,13 @@ function switchView(view) {
     else button.removeAttribute('aria-current');
   }
   render();
+  if (direction && !reducedMotion.matches) {
+    const axis = matchMedia('(min-width: 768px)').matches ? 'Y' : 'X';
+    listTransition = taskList.animate(
+      [{ opacity: .55, transform: `translate${axis}(${direction * 9}px)` }, { opacity: 1, transform: 'none' }],
+      { duration: 175, easing: 'cubic-bezier(.2,.7,.3,1)' },
+    );
+  }
 }
 
 function openSheet(id, focusId) {
@@ -503,8 +540,10 @@ function closeSheet() {
   byId('overlay').hidden = true;
   tasksView.inert = false;
   nav.inert = false;
-  if (previousFocus?.isConnected && !previousFocus.matches('input, textarea, select')) {
+  if (previousFocus?.isConnected && previousFocus !== document.body && !previousFocus.matches('input, textarea, select')) {
     previousFocus.focus({ preventScroll: true });
+  } else if (previousFocus?.closest('.task-wrap')) {
+    focusRow(taskRows().find(row => row.dataset.taskId === previousFocus.closest('.task-wrap').dataset.taskId));
   }
   previousFocus = null;
   // Restore the layout viewport after iOS dismisses a keyboard inside a sheet.
@@ -517,7 +556,7 @@ function updateRepeatField() {
   byId('recurUnitLabel').textContent = { daily: 'day(s)', weekly: 'week(s)', monthly: 'month(s)' }[freq] || '';
 }
 
-function openTaskEditor(task) {
+function openTaskEditor(task, focusTitle = false) {
   state.editingId = task?.id ?? null;
   byId('addSheetTitle').textContent = task ? 'Edit task' : 'New task';
   byId('saveTaskBtn').textContent = task ? 'Save Changes' : 'Add Task';
@@ -548,7 +587,7 @@ function openTaskEditor(task) {
     return chip;
   }));
   initialTaskFields = readTaskFields();
-  openSheet('addSheet', task ? 'closeAddSheet' : 'taskTitleInput');
+  openSheet('addSheet', task && !focusTitle ? 'closeAddSheet' : 'taskTitleInput');
 }
 
 function readTaskFields() {
@@ -652,19 +691,196 @@ nav.addEventListener('click', event => {
   const button = event.target.closest('[data-view]');
   if (button) switchView(button.dataset.view);
 });
+function focusNextRow(step) {
+  const rows = taskRows();
+  const index = rows.indexOf(document.activeElement.closest('.task-wrap'));
+  focusRow(rows[index < 0 ? (step > 0 ? 0 : rows.length - 1)
+    : Math.min(rows.length - 1, Math.max(0, index + step))]);
+}
+
+function reorderFocusedRow(step) {
+  if (currentView !== 'today') return;
+  const rows = taskRows();
+  const index = rows.indexOf(document.activeElement.closest('.task-wrap'));
+  if (index < 0 || !rows[index + step]) return;
+  moveTaskInToday(rows[index].dataset.taskId, rows[index + step].dataset.taskId, step > 0);
+}
+
+function setSearchOpen(open) {
+  byId('searchWrap').classList.toggle('open', open);
+  byId('searchBtn').setAttribute('aria-expanded', open);
+  if (open) search.focus();
+  else { search.value = ''; render(); }
+}
+
+function editFocusedTask(action) {
+  const row = document.activeElement.closest('.task-wrap');
+  if (!row) {
+    focusRow(taskRows()[0]);
+    return;
+  }
+  const task = state.tasks.find(item => item.id === row.dataset.taskId);
+  if (task) action(task);
+}
+
+function togglePriority(task) {
+  const priority = task.priority === 'hi' ? 'md' : 'hi';
+  state.tasks = state.tasks.map(item => item.id === task.id ? { ...item, priority } : item);
+  persistTasks(priority === 'hi' ? 'High priority' : 'Normal priority', () => {
+    state.tasks = state.tasks.map(item => {
+      if (item.id !== task.id || item.priority !== priority) return item;
+      const restored = { ...item };
+      if (Object.hasOwn(task, 'priority')) restored.priority = task.priority;
+      else delete restored.priority;
+      return restored;
+    });
+    persistTasks('Undone');
+  });
+}
+
+function undoLastAction() {
+  const button = byId('undoBtn');
+  if (!button.hidden) button.click();
+}
+
+function keyboardView(view) {
+  switchView(view);
+  focusRow(taskRows()[0]);
+}
+
+function toggleCategoryFilter(focusOptions = false) {
+  if (currentView !== 'today') return;
+  filterRow.hidden = !filterRow.hidden;
+  byId('filterBtn').setAttribute('aria-expanded', !filterRow.hidden);
+  if (focusOptions) (filterRow.hidden ? byId('filterBtn') : filterRow.firstElementChild || byId('filterBtn')).focus();
+}
+
+function toggleReorder() {
+  if (byId('reorderBtn').hidden) return;
+  setReorderMode(!editingOrder);
+  render();
+}
+
+const shortcutGroups = [
+  ['Navigate', [
+    ['1', ['1'], 'Finished', () => keyboardView('finished')],
+    ['2', ['2'], 'Today', () => keyboardView('today')],
+    ['3', ['3'], 'Upcoming', () => keyboardView('upcoming')],
+    ['ArrowDown', ['↓', 'J'], 'Next task', () => focusNextRow(1), ['j']],
+    ['ArrowUp', ['↑', 'K'], 'Previous task', () => focusNextRow(-1), ['k']],
+    ['Home', ['Home'], 'First task', () => focusRow(taskRows()[0])],
+    ['End', ['End'], 'Last task', () => focusRow(taskRows().at(-1))],
+    ['/', ['/'], 'Search the current tab', () => setSearchOpen(true)],
+    ['searchEnter', ['Enter in search'], 'Focus the first result'],
+  ]],
+  ['Work on tasks', [
+    ['n', ['N'], 'Quick Add to Today', () => { if (currentView !== 'today') switchView('today'); quickAdd.focus(); }],
+    ['shift+n', ['Shift + N'], 'Open the new-task editor', () => { if (currentView !== 'today') switchView('today'); openTaskEditor(); }],
+    ['e', ['E', 'Enter on a task title'], 'Edit focused task', () => editFocusedTask(task => openTaskEditor(task, true))],
+    ['x', ['X'], 'Finish or restore focused task', () => editFocusedTask(task => performTaskAction(task.id, task.done ? 'restore' : 'finish'))],
+    ['m', ['M'], 'Move between Today and Upcoming, or reopen in Today', () => editFocusedTask(task => performTaskAction(task.id, currentView === 'today' ? 'upcoming' : 'today'))],
+    ['p', ['P'], 'Toggle high priority', () => editFocusedTask(togglePriority)],
+    ['shift+d', ['Shift + D'], 'Delete focused task', () => editFocusedTask(task => performTaskAction(task.id, 'delete'))],
+    ['u', ['U', '⌘ / Ctrl + Z'], 'Undo the last task action while Undo is visible', undoLastAction],
+    ['saveEditor', ['⌘ / Ctrl + Enter'], 'Save the task editor'],
+  ]],
+  ['List controls', [
+    ['f', ['F'], 'Toggle Today category filters', () => toggleCategoryFilter(true)],
+    ['shift+f', ['Shift + F'], 'Reset Today category filters', () => { if (currentView === 'today') byId('resetFilters').click(); }],
+    ['r', ['R'], 'Toggle Today reorder mode', () => { toggleReorder(); if (editingOrder && !document.activeElement.closest('.task-wrap')) focusRow(taskRows()[0]); }],
+    ['shift+ArrowUp', ['Shift + ↑'], 'Move focused Today task up', () => reorderFocusedRow(-1)],
+    ['shift+ArrowDown', ['Shift + ↓'], 'Move focused Today task down', () => reorderFocusedRow(1)],
+    ['s', ['S'], 'Open Settings', openSettings],
+    ['shift+s', ['Shift + S'], 'Sync with GitHub', () => byId('refreshBtn').click()],
+    ['?', ['?'], 'Open this shortcut list', () => openSheet('shortcutsSheet', 'closeShortcutsSheet')],
+    ['Escape', ['Esc'], 'Close the current sheet, field, filter, or reorder mode'],
+  ]],
+];
+
+const shortcuts = new Map();
+for (const [group, entries] of shortcutGroups) {
+  const heading = document.createElement('h3');
+  heading.textContent = group;
+  const list = document.createElement('dl');
+  for (const [key, labels, description, action, aliases = []] of entries) {
+    if (action) for (const binding of [key, ...aliases]) shortcuts.set(binding, action);
+    const term = document.createElement('dt');
+    const detail = document.createElement('dd');
+    for (const label of labels) {
+      const kbd = document.createElement('kbd');
+      kbd.textContent = label;
+      term.append(kbd);
+    }
+    detail.textContent = description;
+    list.append(term, detail);
+  }
+  byId('shortcutList').append(heading, list);
+}
+
+function handleEscape(target) {
+  if (openedSheet) closeSheet();
+  else if (byId('searchWrap').classList.contains('open')) {
+    setSearchOpen(false);
+    focusRow(taskRows()[0]);
+  } else if (target === quickAdd) focusRow(taskRows()[0]);
+  else if (!filterRow.hidden) toggleCategoryFilter(true);
+  else if (editingOrder) toggleReorder();
+  else return false;
+  return true;
+}
+
 document.addEventListener('keydown', event => {
-  if (event.key === 'Escape' && openedSheet) { closeSheet(); return; }
-  if (openedSheet || event.target.matches?.('input, textarea, select')) return;
-  const view = { 1: 'finished', 2: 'today', 3: 'upcoming' }[event.key];
-  if (event.ctrlKey && view) { event.preventDefault(); switchView(view); }
+  if (event.defaultPrevented || event.isComposing) return;
+  const key = event.key;
+  const command = (event.metaKey || event.ctrlKey) && !event.altKey;
+  if (key === 'Escape' && handleEscape(event.target)) { event.preventDefault(); return; }
+
+  if (openedSheet) {
+    if (command && key === 'Enter' && openedSheet.id === 'addSheet') {
+      event.preventDefault();
+      byId('taskForm').requestSubmit();
+    } else if (key === 'Tab') {
+      const controls = [...openedSheet.querySelectorAll('button, input, textarea, select, summary')]
+        .filter(control => !control.disabled && control.getClientRects().length);
+      const boundary = event.shiftKey ? controls[0] : controls.at(-1);
+      if (document.activeElement === boundary) {
+        event.preventDefault();
+        (event.shiftKey ? controls.at(-1) : controls[0]).focus();
+      }
+    }
+    return;
+  }
+  if (event.target === search && (key === 'Enter' || key === 'ArrowDown')) {
+    event.preventDefault();
+    focusRow(taskRows()[0]);
+    return;
+  }
+  if (event.target.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"])')) return;
+  if (command && !event.shiftKey && key.toLowerCase() === 'z' && !byId('undoBtn').hidden) {
+    event.preventDefault();
+    undoLastAction();
+    return;
+  }
+  if (event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey && /^[123]$/.test(key)) {
+    event.preventDefault();
+    keyboardView(viewOrder[Number(key) - 1]);
+    return;
+  }
+  if (!shortcutKeysEnabled || event.metaKey || event.ctrlKey || event.altKey) return;
+  const binding = key === '?' ? key : (event.shiftKey ? 'shift+' : '') + (key.length === 1 ? key.toLowerCase() : key);
+  const action = shortcuts.get(binding);
+  if (!action) return;
+  event.preventDefault();
+  if (!event.repeat || ['ArrowUp', 'ArrowDown', 'j', 'k', 'shift+ArrowUp', 'shift+ArrowDown'].includes(binding)) action();
 });
+
 byId('quickAddForm').addEventListener('submit', event => {
   event.preventDefault();
   const title = quickAdd.value.trim();
   if (!title) return;
   state.tasks.unshift({ id: uid(), title, pinnedToday: true, done: false, priority: 'md', categories: [] });
   quickAdd.value = '';
-  quickAdd.blur();
+  if (!matchMedia('(pointer: fine)').matches) quickAdd.blur();
   persistTasks('Added to Today');
 });
 byId('quickAddFullBtn').addEventListener('click', () => openTaskEditor());
@@ -675,23 +891,21 @@ byId('mobileMoveBtn').addEventListener('click', () => {
   performTaskAction(state.editingId, currentView === 'today' ? 'upcoming' : 'today');
 });
 byId('recurFrequency').addEventListener('change', updateRepeatField);
-for (const id of ['overlay', 'closeAddSheet', 'closeSettingsSheet']) byId(id).addEventListener('click', closeSheet);
+for (const id of ['overlay', 'closeAddSheet', 'closeSettingsSheet', 'closeShortcutsSheet']) byId(id).addEventListener('click', closeSheet);
 for (const id of ['settingsBtn', 'dockSettingsBtn']) byId(id).addEventListener('click', openSettings);
-byId('reorderBtn').addEventListener('click', () => {
-  setReorderMode(!editingOrder);
-  render();
+byId('reorderBtn').addEventListener('click', toggleReorder);
+byId('filterBtn').addEventListener('click', () => toggleCategoryFilter());
+byId('keyboardShortcutsBtn').addEventListener('click', () => {
+  closeSheet();
+  openSheet('shortcutsSheet', 'closeShortcutsSheet');
 });
-byId('filterBtn').addEventListener('click', () => {
-  filterRow.hidden = !filterRow.hidden;
-  byId('filterBtn').setAttribute('aria-expanded', !filterRow.hidden);
+byId('shortcutKeysEnabled').checked = shortcutKeysEnabled;
+byId('shortcutKeysEnabled').addEventListener('change', event => {
+  shortcutKeysEnabled = event.target.checked;
+  try { localStorage.setItem('kw_shortcuts_enabled', String(shortcutKeysEnabled)); } catch {}
 });
 byId('resetFilters').addEventListener('click', () => { hiddenCategories.clear(); saveFilters(); byId('filterBtn').focus(); });
-byId('searchBtn').addEventListener('click', () => {
-  const open = byId('searchWrap').classList.toggle('open');
-  byId('searchBtn').setAttribute('aria-expanded', open);
-  if (open) search.focus();
-  else { search.value = ''; render(); }
-});
+byId('searchBtn').addEventListener('click', () => setSearchOpen(!byId('searchWrap').classList.contains('open')));
 search.addEventListener('input', render);
 byId('refreshBtn').addEventListener('click', () => {
   if (state.settings.ghToken && state.settings.ghGistId) { ghFetch(); showToast('Syncing…'); }
