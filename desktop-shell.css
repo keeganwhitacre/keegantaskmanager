@@ -148,6 +148,16 @@
   #mobileMoveBtn { display: none; }
 }
 
+@media (pointer: coarse) {
+  .glass-nav-wrap { transition: transform .4s cubic-bezier(.16,1,.3,1), opacity .16s ease, visibility 0s; }
+  body:has(#quickAddInput:focus) .glass-nav-wrap {
+    opacity: 0;
+    visibility: hidden;
+    transition-delay: 0s, 0s, .16s;
+  }
+  body:has(#quickAddInput:focus) .glass-panel { pointer-events: none; }
+}
+
 @media (max-width: 767px) {
   .toast.undo-toast { top: auto; bottom: calc(max(23px, var(--safe-bottom)) + 85px); max-width: calc(100% - 32px); }
   body:has(#tasksView[data-view="today"]) .toast.undo-toast { bottom: calc(max(23px, var(--safe-bottom)) + 139px); }
