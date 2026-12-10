@@ -9,6 +9,9 @@ const legacyCategoryGroups = { manuscript: 'work', lab: 'work', phd: 'work', con
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 const taskList = byId('taskList');
 const taskScroll = byId('taskScroll');
+const rowGestureMenu = byId('rowGestureMenu');
+const rowGestureShade = byId('rowGestureShade');
+const desktopWorkspace = matchMedia('(min-width: 768px) and (pointer: fine)');
 const tasksView = byId('tasksView');
 const nav = document.querySelector('.glass-nav-wrap');
 const mobileLayout = matchMedia('(max-width: 767px)');
@@ -33,6 +36,8 @@ const leftIcon = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14 6-6 6
 const rightIcon = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m10 6 6 6-6 6"/></svg>';
 
 let currentView = 'today';
+let desktopCategory = '';
+let gestureRow;
 let lastTaskScrollTop = 0;
 let hiddenCategories = new Set();
 try {
@@ -225,7 +230,7 @@ function persistTasks(message, undo, renderDelay = 0) {
   if (message) showToast(message, undo);
 }
 
-function performTaskAction(id, action, renderDelay, scheduledFor) {
+function performTaskAction(id, action, renderDelay, value) {
   const index = state.tasks.findIndex(task => task.id === id);
   if (index === -1) return;
   const original = state.tasks[index];
@@ -249,6 +254,8 @@ function performTaskAction(id, action, renderDelay, scheduledFor) {
           delete task.recur;
         }
       }
+    } else if (action === 'category') {
+      task.categories = value ? [value] : [];
     } else if (action === 'restore') {
       task.done = false;
       delete task.completedAt;
@@ -260,7 +267,7 @@ function performTaskAction(id, action, renderDelay, scheduledFor) {
       }
       if (action === 'upcoming' || action === 'someday') task.placement = action;
       else delete task.placement;
-      if (action === 'schedule') task.scheduledFor = scheduledFor;
+      if (action === 'schedule') task.scheduledFor = value;
       else delete task.scheduledFor;
     }
     state.tasks[index] = task;
@@ -270,15 +277,15 @@ function performTaskAction(id, action, renderDelay, scheduledFor) {
   const message = {
     delete: 'Task deleted', finish: next ? 'Finished · next occurrence added' : 'Task finished',
     restore: 'Task restored', today: 'Moved to Today', upcoming: 'Moved to Upcoming',
-    someday: 'Moved to Someday',
-  }[action] || 'Scheduled for ' + dateLabel(scheduledFor, localISO(), calendarDate(1));
+    someday: 'Moved to Someday', category: value ? 'Category set to ' + categoryLabels[value] : 'Category cleared',
+  }[action] || 'Scheduled for ' + dateLabel(value, localISO(), calendarDate(1));
   persistTasks(message, () => {
     const currentIndex = state.tasks.findIndex(item => item.id === id);
     if (action === 'delete' && currentIndex === -1) state.tasks.splice(index, 0, original);
     const current = state.tasks[currentIndex];
     if (current && action !== 'delete') {
       const restored = { ...current };
-      for (const key of ['done', 'completedAt', 'pinnedToday', 'placement', 'scheduledFor', 'recur']) {
+      for (const key of ['done', 'completedAt', 'pinnedToday', 'placement', 'scheduledFor', 'recur', 'categories']) {
         if (JSON.stringify(task[key]) === JSON.stringify(original[key])
           || JSON.stringify(current[key]) !== JSON.stringify(task[key])) continue;
         if (Object.hasOwn(original, key)) restored[key] = original[key];
@@ -387,6 +394,86 @@ function makeTaskRow(task, today, tomorrow) {
   return wrap;
 }
 
+function closeRowGesture(restoreFocus = false) {
+  if (rowGestureMenu.hidden) return;
+  if (restoreFocus && gestureRow?.isConnected) gestureRow.querySelector('.task-title-button').focus({ preventScroll: true });
+  rowGestureMenu.hidden = true;
+  rowGestureShade.hidden = true;
+  rowGestureMenu.replaceChildren();
+  gestureRow = null;
+}
+
+function openRowGesture(row, actions, x, y, kind) {
+  const directional = kind === 'hold';
+  gestureRow = row;
+  rowGestureMenu.dataset.kind = kind;
+  rowGestureMenu.setAttribute('aria-label', directional ? 'Task actions' : 'Reschedule options');
+  rowGestureMenu.replaceChildren(...actions.map(({ label, icon, run }) => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    if (icon) button.insertAdjacentHTML('beforeend', icon);
+    const caption = document.createElement('span');
+    caption.textContent = label;
+    button.append(caption);
+    button.addEventListener('click', () => {
+      closeRowGesture(directional);
+      run();
+    });
+    return button;
+  }));
+  rowGestureMenu.hidden = false;
+  rowGestureShade.hidden = !directional;
+  const { width, height } = rowGestureMenu.getBoundingClientRect();
+  const viewportHeight = document.documentElement.clientHeight;
+  const viewportWidth = document.documentElement.clientWidth;
+  const left = Math.max(8, Math.min(viewportWidth - width - 8, x - width / 2));
+  const rowBounds = row.getBoundingClientRect();
+  const top = directional ? y - height / 2 : rowBounds.top - height - 8;
+  const fitTop = !directional && top < 8 ? rowBounds.bottom + 8 : top;
+  rowGestureMenu.style.left = left + 'px';
+  rowGestureMenu.style.top = Math.max(8, Math.min(viewportHeight - height - 8, fitTop)) + 'px';
+}
+
+function rowGestureTarget(x, y) {
+  if (rowGestureMenu.hidden) return null;
+  return [...rowGestureMenu.children].find(button => {
+    const rect = button.getBoundingClientRect();
+    return x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom;
+  });
+}
+
+function highlightRowGesture(x, y) {
+  const target = rowGestureTarget(x, y);
+  for (const button of rowGestureMenu.children) button.classList.toggle('gesture-target', button === target);
+}
+
+function taskHoldActions(id) {
+  const task = state.tasks.find(item => item.id === id);
+  if (!task) return [];
+  const actions = [
+    { label: 'Edit', icon: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 16 11-11 4 4L8 20H4Zm9-9 4 4"/></svg>', run: () => openTaskEditor(task) },
+    { label: 'Category', icon: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h8l9 9-7 7-10-10V4Zm4 4h.01"/></svg>', run: () => openCategorySheet(id) },
+  ];
+  if (!task.done) actions.push({
+    label: 'Schedule', icon: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="6" width="16" height="14" rx="2"/><path d="M4 10h16M8 4v4m8-4v4"/></svg>',
+    run: () => openScheduleSheet(id),
+  });
+  return actions;
+}
+
+rowGestureShade.addEventListener('click', () => closeRowGesture(true));
+document.addEventListener('pointerdown', event => {
+  if (!rowGestureMenu.hidden && !rowGestureMenu.contains(event.target) && event.target !== rowGestureShade) {
+    closeRowGesture();
+  }
+}, true);
+taskScroll.addEventListener('scroll', () => closeRowGesture(), { passive: true });
+window.addEventListener('resize', () => closeRowGesture(), { passive: true });
+// Once a gesture owns the pointer, let it move vertically without starting list scroll.
+taskList.addEventListener('touchmove', event => {
+  if (!rowGestureMenu.hidden && event.cancelable && event.touches.length === 1) event.preventDefault();
+}, { passive: false });
+
 function attachSwipe(wrap, row, id, left, right) {
   row.classList.add('swipeable');
   const hints = [left, right].map((target, index) => {
@@ -406,6 +493,9 @@ function attachSwipe(wrap, row, id, left, right) {
   let swiping = false;
   let blockedClick = false;
   let committed = false;
+  let holdTimer;
+  let holding = false;
+  let steering = false;
   const threshold = 76;
   const hasSchedule = right?.action === 'schedule';
   const scheduleLabel = hasSchedule ? hints[1].querySelector('span') : null;
@@ -413,6 +503,7 @@ function attachSwipe(wrap, row, id, left, right) {
 
   row.addEventListener('pointerdown', event => {
     if (event.pointerType === 'mouse' || !event.isPrimary || committed || event.target.closest('.task-cb, .task-move, .task-link')) return;
+    closeRowGesture();
     pointer = event.pointerId;
     startX = event.clientX;
     startY = event.clientY;
@@ -421,12 +512,43 @@ function attachSwipe(wrap, row, id, left, right) {
     swiping = false;
     blockedClick = false;
     row.classList.remove('moving');
+    holding = false;
+    steering = false;
+    if (event.pointerType === 'touch') {
+      holdTimer = setTimeout(() => {
+        if (!row.isConnected || pointer === null) return;
+        holding = true;
+        blockedClick = true;
+        row.setPointerCapture(pointer);
+        openRowGesture(row, taskHoldActions(id), startX, startY, 'hold');
+      }, 420);
+    }
+  });
+
+  row.addEventListener('contextmenu', event => {
+    if (!event.target.closest('.task-link') && (event.pointerType === 'touch' || holding)) event.preventDefault();
+  });
+  row.addEventListener('keydown', event => {
+    if (event.key !== 'ContextMenu' && !(event.shiftKey && event.key === 'F10')) return;
+    event.preventDefault();
+    const { left, width, top, height } = row.getBoundingClientRect();
+    openRowGesture(row, taskHoldActions(id), left + width / 2, top + height / 2, 'hold');
+    rowGestureMenu.firstElementChild?.focus();
   });
 
   row.addEventListener('pointermove', event => {
     if (event.pointerId !== pointer) return;
     const dx = event.clientX - startX;
     const dy = event.clientY - startY;
+    if (!holding && gestureRow === row && !steering && Math.abs(dy) > 14) {
+      const tray = rowGestureMenu.getBoundingClientRect();
+      steering = tray.bottom <= startY ? dy < 0 : dy > 0;
+    }
+    if (holding || steering) {
+      highlightRowGesture(event.clientX, event.clientY);
+      return;
+    }
+    if (Math.hypot(dx, dy) > 8) clearTimeout(holdTimer);
     if (!swiping) {
       if (Math.abs(dy) > 8 && Math.abs(dy) >= Math.abs(dx)) { pointer = null; return; }
       if (Math.abs(dx) < 9) return;
@@ -437,6 +559,17 @@ function attachSwipe(wrap, row, id, left, right) {
     distance = (dx < 0 ? left : right) ? dx : 0;
     const scheduling = distance > 0 && hasSchedule;
     const tomorrow = scheduling && distance >= tomorrowThreshold;
+    if (scheduling && distance >= threshold && !tomorrow && gestureRow !== row) {
+      openRowGesture(row, [
+        { label: 'Tomorrow', run: () => performTaskAction(id, 'schedule', 0, calendarDate(1)) },
+        { label: 'Someday', run: () => performTaskAction(id, 'someday') },
+        { label: 'Pick a date', run: () => openScheduleSheet(id) },
+      ], document.documentElement.clientWidth / 2, 0, 'schedule');
+    }
+    if (gestureRow === row) {
+      if (!scheduling || distance < threshold) closeRowGesture();
+      else highlightRowGesture(event.clientX, event.clientY);
+    }
     if (scheduleLabel) scheduleLabel.textContent = tomorrow ? 'Tomorrow' : 'Pick a date';
     const limit = scheduling ? tomorrowThreshold + 30 : 132;
     const visibleDistance = Math.sign(distance) * Math.min(limit, Math.abs(distance));
@@ -454,8 +587,26 @@ function attachSwipe(wrap, row, id, left, right) {
   function release(event) {
     if (event.pointerId !== pointer) return;
     pointer = null;
+    clearTimeout(holdTimer);
+    const picked = gestureRow === row && event.type === 'pointerup' && rowGestureTarget(event.clientX, event.clientY);
+    if (holding) {
+      holding = false;
+      highlightRowGesture(-1, -1);
+      if (picked) picked.click();
+      else if (event.type !== 'pointerup') closeRowGesture();
+      else rowGestureMenu.firstElementChild?.focus({ preventScroll: true });
+      return;
+    }
     if (!swiping) return;
-    const target = event.type === 'pointerup' && Math.abs(distance) >= threshold
+    if (picked) {
+      row.classList.add('moving');
+      row.style.transform = '';
+      hints.forEach(hint => { if (hint) hint.style.opacity = 0; });
+      picked.click();
+      return;
+    }
+    if (gestureRow === row) closeRowGesture();
+    const target = !steering && event.type === 'pointerup' && Math.abs(distance) >= threshold
       ? distance < 0 ? left : right : null;
     row.classList.add('moving');
     if (target?.action === 'schedule' && distance < tomorrowThreshold) {
@@ -487,6 +638,26 @@ function attachSwipe(wrap, row, id, left, right) {
   }, true);
 }
 
+function matchesDesktopCategory(task) {
+  return !desktopWorkspace.matches || !desktopCategory || taskCategory(task) === desktopCategory;
+}
+
+function updateDesktopSidebar(today) {
+  if (!desktopWorkspace.matches) return;
+  const counts = { today: 0, upcoming: 0, finished: 0 };
+  for (const task of state.tasks) {
+    if (!matchesDesktopCategory(task)) continue;
+    const view = taskView(task, today);
+    if (view !== 'today' || !hiddenCategories.has(taskCategory(task))) counts[view]++;
+  }
+  for (const button of nav.querySelectorAll('.nav-btn')) {
+    button.querySelector('.nav-count').textContent = counts[button.dataset.view];
+  }
+  for (const button of byId('desktopCategories').querySelectorAll('button')) {
+    button.setAttribute('aria-pressed', desktopCategory === button.dataset.key);
+  }
+}
+
 function updateFilters() {
   const names = [...hiddenCategories].map(key => categoryLabels[key]).filter(Boolean);
   byId('filterSummary').hidden = currentView !== 'today' || !names.length;
@@ -504,6 +675,15 @@ function saveFilters() {
 }
 
 function buildCategoryFilters() {
+  for (const [key, label] of Object.entries(categoryLabels)) {
+    const button = categoryButton(key, label, 'desktop-category');
+    button.addEventListener('click', () => {
+      desktopCategory = desktopCategory === key ? '' : key;
+      taskScroll.scrollTop = 0;
+      render();
+    });
+    byId('desktopCategories').append(button);
+  }
   filterRow.replaceChildren(...Object.entries(categoryLabels).map(([key, label]) => {
     const button = categoryButton(key, label, 'chip');
     button.addEventListener('click', () => {
@@ -542,12 +722,14 @@ function replaceTaskList(...nodes) {
 }
 
 function render() {
+  closeRowGesture();
   const today = localISO();
   const tomorrow = calendarDate(1);
   const query = search.value.trim().toLowerCase();
   const currentTasks = currentView === 'today' ? todayTasks(today)
     : state.tasks.filter(task => taskView(task, today) === currentView);
-  const tasks = currentTasks.filter(task => currentView !== 'today' || !hiddenCategories.has(taskCategory(task)))
+  const tasks = currentTasks.filter(matchesDesktopCategory)
+    .filter(task => currentView !== 'today' || !hiddenCategories.has(taskCategory(task)))
     .filter(task => !query || [task.title || task.text, task.note, task.link, categoryLabels[taskCategory(task)], ...(task.categories || []).map(key => CAT_LABEL[key])]
       .join(' ').toLowerCase().includes(query));
   if (currentView === 'finished') {
@@ -556,6 +738,7 @@ function render() {
     tasks.sort((a, b) => (upcomingDate(a) || '9999').localeCompare(upcomingDate(b) || '9999'));
   }
 
+  updateDesktopSidebar(today);
   byId('desktopTaskCount').textContent = tasks.length + (tasks.length === 1 ? ' task' : ' tasks');
   byId('reorderBtn').hidden = currentView !== 'today' || (tasks.length < 2 && !editingOrder);
   updateFilters();
@@ -564,7 +747,7 @@ function render() {
   if (!tasks.length) {
     const empty = document.createElement('div');
     empty.className = 'task-empty';
-    empty.textContent = query ? 'No matching tasks.' : {
+    empty.textContent = query || (desktopWorkspace.matches && desktopCategory) ? 'No matching tasks.' : {
       today: hiddenCategories.size ? 'No visible tasks for today.' : 'Nothing on your list today.',
       upcoming: 'Nothing set aside yet.', finished: 'Finished tasks will show up here.',
     }[currentView];
@@ -668,6 +851,25 @@ function switchView(view, swipeOffset = 0) {
   }
 }
 
+function openCategorySheet(id) {
+  const task = state.tasks.find(item => item.id === id);
+  if (!task) return;
+  const selected = taskCategory(task);
+  const options = [['', 'No category'], ...Object.entries(categoryLabels)];
+  byId('taskCategoryOptions').replaceChildren(...options.map(([key, label]) => {
+    const button = categoryButton(key, label, 's-chip');
+    const active = key === selected;
+    button.classList.toggle('active', active);
+    button.setAttribute('aria-pressed', active);
+    button.addEventListener('click', () => {
+      closeSheet();
+      if (!active) performTaskAction(id, 'category', 0, key);
+    });
+    return button;
+  }));
+  openSheet('categorySheet', 'closeCategorySheet');
+}
+
 function openScheduleSheet(id) {
   const task = state.tasks.find(item => item.id === id && !item.done);
   if (!task) return;
@@ -688,6 +890,7 @@ function saveSchedule(date) {
 }
 
 function openSheet(id, focusId) {
+  closeRowGesture();
   setQuickActions(false, false);
   setDestinationPicker(false);
   previousFocus = document.activeElement;
@@ -1298,7 +1501,8 @@ for (const [group, entries] of shortcutGroups) {
 }
 
 function handleEscape(target) {
-  if (openedSheet) closeSheet();
+  if (!rowGestureMenu.hidden) closeRowGesture(true);
+  else if (openedSheet) closeSheet();
   else if (!destinationPicker.inert) {
     setDestinationPicker(false);
     if (target !== quickAdd) destinationButton.focus({ preventScroll: true });
@@ -1867,7 +2071,7 @@ byId('scheduleForm').addEventListener('submit', event => {
   if (input.reportValidity()) saveSchedule(input.value);
 });
 byId('recurFrequency').addEventListener('change', updateRepeatField);
-for (const id of ['overlay', 'closeAddSheet', 'closeScheduleSheet', 'closeSettingsSheet', 'closeShortcutsSheet']) byId(id).addEventListener('click', closeSheet);
+for (const id of ['overlay', 'closeAddSheet', 'closeScheduleSheet', 'closeCategorySheet', 'closeSettingsSheet', 'closeShortcutsSheet']) byId(id).addEventListener('click', closeSheet);
 for (const id of ['settingsBtn', 'dockSettingsBtn']) byId(id).addEventListener('click', openSettings);
 byId('reorderBtn').addEventListener('click', toggleReorder);
 byId('filterBtn').addEventListener('click', () => toggleCategoryFilter());
@@ -1928,6 +2132,7 @@ loadLocal();
 initSync();
 applyTheme(document.documentElement.dataset.theme);
 buildCategoryFilters();
+desktopWorkspace.addEventListener('change', render);
 switchView('today');
 if (state.settings.ghToken && state.settings.ghGistId) ghFetch();
 if ('serviceWorker' in navigator) {

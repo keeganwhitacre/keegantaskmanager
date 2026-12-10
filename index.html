@@ -335,24 +335,27 @@
       <div class="nav-slot">
         <button type="button" class="nav-btn" data-view="finished" aria-label="Finished" title="Finished">
           <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m8 12 2.5 2.5L16 9"/></svg>
-          <span class="desktop-only">Finished</span>
+          <span class="desktop-only">Finished</span><span class="nav-count desktop-only" aria-hidden="true"></span>
         </button>
         <div class="nav-dot" aria-hidden="true"></div>
       </div>
       <div class="nav-slot">
         <button type="button" class="nav-btn active" data-view="today" aria-label="Today" title="Today" aria-current="page">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 01-2 2H5a2 2 0 01-2-2V5a2 2 0 012-2h11"/></svg>
-          <span class="desktop-only">Today</span>
+          <span class="desktop-only">Today</span><span class="nav-count desktop-only" aria-hidden="true"></span>
         </button>
         <div class="nav-dot" aria-hidden="true"></div>
       </div>
       <div class="nav-slot">
         <button type="button" class="nav-btn" data-view="upcoming" aria-label="Upcoming" title="Upcoming">
           <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
-          <span class="desktop-only">Upcoming</span>
+          <span class="desktop-only">Upcoming</span><span class="nav-count desktop-only" aria-hidden="true"></span>
         </button>
         <div class="nav-dot" aria-hidden="true"></div>
       </div>
+      <section id="desktopCategories" class="desktop-only" aria-labelledby="desktopCategoriesTitle">
+        <h2 id="desktopCategoriesTitle">Categories</h2>
+      </section>
       <div class="dock-bottom-actions">
         <button class="dock-icon-btn desktop-only" type="button" id="dockShortcutsBtn">
           <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6" width="18" height="12" rx="2.5"/><path d="M7 10h.1m3.3 0h.1m3.3 0h.1m3.3 0h.1M7 14h.1m3.4 0h6.8"/></svg>
@@ -406,6 +409,9 @@
       </div>
       <div class="filter-scroll" id="filterRow" hidden aria-label="Categories to hide"></div>
     </header>
+    <div class="scroll-container" id="taskScroll">
+      <div id="taskList" class="content-centerer"></div>
+    </div>
     <div id="quickAddWrap">
       <form class="quick-add-row" id="quickAddForm">
         <button type="button" id="quickAddFullBtn" class="quick-add-btn-trigger" aria-label="Open task editor" title="Open task editor">
@@ -431,11 +437,17 @@
         </div>
       </section>
     </div>
-    <div class="scroll-container" id="taskScroll">
-      <div id="taskList" class="content-centerer"></div>
+    <div class="desktop-workspace-help desktop-only" aria-label="Keyboard shortcuts">
+      <span><kbd>↑</kbd> <kbd>↓</kbd> Navigate</span>
+      <span><kbd>X</kbd> Finish</span>
+      <span><kbd>E</kbd> Edit</span>
+      <span><kbd>N</kbd> Quick Add</span>
+      <span><kbd>?</kbd> Shortcuts</span>
     </div>
   </main>
 
+  <div id="rowGestureShade" hidden></div>
+  <div id="rowGestureMenu" role="group" aria-label="Task actions" hidden></div>
   <div id="quickControlMorph" aria-hidden="true" hidden></div>
   <div class="toast" id="toast"><span id="toastMessage" role="status"></span><button type="button" id="undoBtn" hidden>Undo</button></div>
   <div class="overlay" id="overlay" hidden></div>
@@ -499,6 +511,15 @@
       <input class="input" id="scheduleDate" type="date" required>
       <button type="submit" class="sheet-btn primary">Schedule</button>
     </form>
+  </section>
+
+  <section class="sheet" id="categorySheet" role="dialog" aria-modal="true" aria-labelledby="categorySheetTitle" inert>
+    <div class="handle" aria-hidden="true"></div>
+    <div class="sheet-heading">
+      <h2 class="sheet-title" id="categorySheetTitle">Task category</h2>
+      <button type="button" id="closeCategorySheet" class="icon-btn" aria-label="Close task category"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
+    </div>
+    <div id="taskCategoryOptions" class="chip-row"></div>
   </section>
 
   <section class="sheet" id="settingsSheet" role="dialog" aria-modal="true" aria-labelledby="settingsTitle" inert>
