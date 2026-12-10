@@ -15,6 +15,8 @@ const mobileLayout = matchMedia('(max-width: 767px)');
 const quickActions = byId('quickActions');
 const quickActionsBtn = byId('quickActionsBtn');
 const quickAddDestinations = ['Today', 'Tomorrow', 'Someday'];
+const destinationButton = byId('quickAddDestination');
+const destinationPicker = byId('destinationPicker');
 const quickAdd = byId('quickAddInput');
 const quickAddSubmit = byId('quickAddSubmit');
 const batchPreview = byId('quickAddBatch');
@@ -627,6 +629,7 @@ function setReorderMode(active) {
 function switchView(view, swipeOffset = 0) {
   const direction = Math.sign(viewOrder.indexOf(view) - viewOrder.indexOf(currentView));
   setQuickActions(false);
+  setDestinationPicker(false);
   setReach(false);
   listTransition?.cancel();
   if (document.activeElement.closest('.task-wrap')) byId('viewTitle').focus({ preventScroll: true });
@@ -682,6 +685,7 @@ function saveSchedule(date) {
 
 function openSheet(id, focusId) {
   setQuickActions(false);
+  setDestinationPicker(false);
   previousFocus = document.activeElement;
   openedSheet = byId(id);
   byId('overlay').hidden = false;
@@ -911,7 +915,7 @@ function attachListGestures() {
   tasksView.addEventListener('touchstart', event => {
     gesture = null;
     clearReachPreview();
-    if (event.touches.length !== 1 || openedSheet || !quickActions.hidden || editingOrder
+    if (event.touches.length !== 1 || openedSheet || !quickActions.inert || editingOrder
       || !event.target.closest('#taskScroll, #reachSpace')
       || event.target.closest('.task-wrap, button:not(#exitReach), a, input, label, select, textarea')) return;
     const touch = event.touches[0];
@@ -1003,7 +1007,9 @@ const filterHome = filterRow.parentElement;
 
 function setQuickActions(open) {
   if (open && (!mobileLayout.matches || openedSheet)) return;
-  quickActions.hidden = !open;
+  quickActions.inert = !open;
+  nav.classList.toggle('quick-actions-open', open);
+  if (open) setDestinationPicker(false);
   quickActionsBtn.setAttribute('aria-expanded', open);
   for (const action of actionItems.children) action.hidden = byId(action.dataset.action).hidden;
   if (open) byId('closeQuickActions').focus({ preventScroll: true });
@@ -1015,6 +1021,7 @@ function setQuickActions(open) {
 
 function updateMobileLayout() {
   setQuickActions(false);
+  setDestinationPicker(false);
   setReach(false);
   filterRow.hidden = true;
   byId('filterBtn').setAttribute('aria-expanded', 'false');
@@ -1047,7 +1054,7 @@ function attachTouchShortcut(element, canStart, run) {
   }, true);
 }
 
-quickActionsBtn.addEventListener('click', () => setQuickActions(quickActions.hidden));
+quickActionsBtn.addEventListener('click', () => setQuickActions(quickActions.inert));
 byId('closeQuickActions').addEventListener('click', () => {
   setQuickActions(false);
   quickActionsBtn.focus();
@@ -1064,7 +1071,7 @@ actionItems.addEventListener('click', event => {
   byId(action.dataset.action).click();
 });
 document.addEventListener('pointerdown', event => {
-  if (!quickActions.hidden && !event.target.closest('#quickActions, #quickActionsBtn, .nav-btn.active')) setQuickActions(false);
+  if (!quickActions.inert && !event.target.closest('#quickActions, #quickActionsBtn, .nav-btn.active')) setQuickActions(false);
 });
 attachTouchShortcut(nav, target => mobileLayout.matches && target.closest('.nav-btn.active'), (dx, dy) => {
   if (Math.abs(dy) < Math.max(34, Math.abs(dx) * 1.2)) return false;
@@ -1146,7 +1153,7 @@ function keyboardView(view) {
 
 function toggleCategoryFilter(focusOptions = false) {
   if (currentView !== 'today') return;
-  if (mobileLayout.matches && quickActions.hidden) setQuickActions(true);
+  if (mobileLayout.matches && quickActions.inert) setQuickActions(true);
   filterRow.hidden = !filterRow.hidden;
   byId('filterBtn').setAttribute('aria-expanded', !filterRow.hidden);
   mobileFilter.setAttribute('aria-expanded', !filterRow.hidden);
@@ -1218,7 +1225,10 @@ for (const [group, entries] of shortcutGroups) {
 
 function handleEscape(target) {
   if (openedSheet) closeSheet();
-  else if (!quickActions.hidden) {
+  else if (!destinationPicker.inert) {
+    setDestinationPicker(false);
+    if (target !== quickAdd) destinationButton.focus({ preventScroll: true });
+  } else if (!quickActions.inert) {
     setQuickActions(false);
     quickActionsBtn.focus();
   } else if (tasksView.classList.contains('reach-active')) setReach(false);
@@ -1281,10 +1291,13 @@ document.addEventListener('keydown', event => {
 function setQuickAddDestination(index, announce = false) {
   quickAddDestination = index;
   const label = quickAddDestinations[index];
-  const button = byId('quickAddDestination');
-  button.textContent = label;
-  button.setAttribute('aria-label', 'Add to ' + label + '. Change destination');
-  button.classList.toggle('future', index !== 0);
+  destinationButton.querySelector('span').textContent = label;
+  destinationButton.setAttribute('aria-label', 'Add to ' + label + '. Change destination');
+  destinationButton.classList.toggle('future', index !== 0);
+  paintDestination(index);
+  for (const [position, choice] of [...destinationPicker.children].entries()) {
+    choice.setAttribute('aria-pressed', position === index);
+  }
   quickAdd.setAttribute('aria-label', 'Add a task for ' + label.toLowerCase());
   if (announce) byId('quickAddStatus').textContent = 'Next task goes to ' + label;
 }
@@ -1296,20 +1309,111 @@ function newQuickTask(title) {
   return task;
 }
 
-const destinationButton = byId('quickAddDestination');
-destinationButton.addEventListener('pointerdown', event => {
+function paintDestination(position) {
+  const preview = Math.min(quickAddDestinations.length - 1, Math.max(0, position));
+  destinationPicker.style.setProperty('--destination-position', preview);
+  for (const [index, choice] of [...destinationPicker.children].entries()) {
+    choice.classList.toggle('preview', index === Math.round(preview));
+  }
+}
+
+function setDestinationPicker(open) {
+  if (open && (!mobileLayout.matches || openedSheet)) return;
+  destinationPicker.inert = !open;
+  destinationButton.setAttribute('aria-expanded', open);
+  paintDestination(quickAddDestination);
+}
+
+function chooseDestination(index) {
+  setQuickAddDestination(index, true);
+  setDestinationPicker(false);
+}
+
+for (const [index, label] of quickAddDestinations.entries()) {
+  const choice = document.createElement('button');
+  choice.type = 'button';
+  choice.textContent = label;
+  choice.setAttribute('aria-pressed', index === 0);
+  choice.addEventListener('click', () => {
+    const restoreFocus = document.activeElement !== quickAdd;
+    chooseDestination(index);
+    if (restoreFocus) destinationButton.focus({ preventScroll: true });
+  });
+  destinationPicker.append(choice);
+}
+
+destinationPicker.addEventListener('pointerdown', event => {
   if (document.activeElement === quickAdd) event.preventDefault();
 });
-destinationButton.addEventListener('click', () => {
-  setQuickAddDestination((quickAddDestination + 1) % quickAddDestinations.length, true);
+destinationPicker.addEventListener('keydown', event => {
+  const step = { ArrowUp: -1, ArrowDown: 1 }[event.key];
+  if (!step) return;
+  event.preventDefault();
+  const index = [...destinationPicker.children].indexOf(event.target);
+  const next = Math.min(quickAddDestinations.length - 1, Math.max(0, index + step));
+  destinationPicker.children[next].focus();
+  paintDestination(next);
 });
-attachTouchShortcut(byId('quickAddForm'), target => mobileLayout.matches
-  && !target.closest('#quickAddFullBtn, #quickAddSubmit')
-  && (target === destinationButton || document.activeElement !== quickAdd), (dx, dy) => {
-  if (Math.abs(dx) < Math.max(34, Math.abs(dy) * 1.25)) return false;
-  const next = Math.min(quickAddDestinations.length - 1, Math.max(0, quickAddDestination + Math.sign(dx)));
-  if (next !== quickAddDestination) setQuickAddDestination(next, true);
-  return true;
+
+let destinationDrag;
+let suppressDestinationClick = false;
+destinationButton.addEventListener('pointerdown', event => {
+  if (!event.isPrimary || event.button !== 0) return;
+  suppressDestinationClick = false;
+  if (document.activeElement === quickAdd || event.pointerType === 'touch') event.preventDefault();
+  if (event.pointerType !== 'touch') return;
+  destinationDrag = {
+    id: event.pointerId, y: event.clientY, wasOpen: !destinationPicker.inert,
+    lastY: event.clientY, lastAt: event.timeStamp, speed: 0,
+  };
+  destinationButton.setPointerCapture(event.pointerId);
+  setDestinationPicker(true);
+});
+destinationButton.addEventListener('pointermove', event => {
+  if (destinationDrag?.id !== event.pointerId || destinationPicker.inert) return;
+  const distance = destinationDrag.y - event.clientY;
+  const elapsed = event.timeStamp - destinationDrag.lastAt;
+  if (elapsed > 0 && event.clientY !== destinationDrag.lastY) {
+    destinationDrag.speed = (destinationDrag.lastY - event.clientY) / elapsed;
+    destinationDrag.lastAt = event.timeStamp;
+    destinationDrag.lastY = event.clientY;
+  }
+  if (Math.abs(distance) < 6 && !destinationDrag.moved) return;
+  destinationDrag.moved = true;
+  paintDestination(quickAddDestination + distance / 36);
+});
+destinationButton.addEventListener('pointerup', event => {
+  if (destinationDrag?.id !== event.pointerId) return;
+  const { y, lastAt, speed, wasOpen, moved } = destinationDrag;
+  destinationDrag = null;
+  suppressDestinationClick = true;
+  if (destinationPicker.inert) return;
+  if (!moved) {
+    if (wasOpen) setDestinationPicker(false);
+    return;
+  }
+  const distance = y - event.clientY;
+  const momentum = event.timeStamp - lastAt < 90 ? Math.max(-14, Math.min(14, speed * 35)) : 0;
+  const next = Math.round(quickAddDestination + (distance + momentum) / 36);
+  chooseDestination(Math.min(quickAddDestinations.length - 1, Math.max(0, next)));
+});
+for (const eventName of ['pointercancel', 'lostpointercapture']) {
+  destinationButton.addEventListener(eventName, event => {
+    if (destinationDrag?.id !== event.pointerId) return;
+    destinationDrag = null;
+    setDestinationPicker(false);
+  });
+}
+destinationButton.addEventListener('click', event => {
+  if (suppressDestinationClick && event.detail > 0) {
+    suppressDestinationClick = false;
+    return;
+  }
+  setDestinationPicker(destinationPicker.inert);
+  if (event.detail === 0 && !destinationPicker.inert) destinationPicker.children[quickAddDestination].focus();
+});
+document.addEventListener('pointerdown', event => {
+  if (!destinationPicker.inert && !event.target.closest('.quick-destination')) setDestinationPicker(false);
 });
 quickAdd.addEventListener('focus', () => { setReach(false); setQuickActions(false); });
 
@@ -1345,6 +1449,7 @@ byId('confirmBatchBtn').addEventListener('click', () => {
   const destination = quickAddDestinations[quickAddDestination];
   const batch = batchTitles.map(newQuickTask);
   setQuickAddDestination(0);
+  setDestinationPicker(false);
   state.tasks = [...batch, ...state.tasks];
   closeBatchPreview();
   byId('quickAddFullBtn').focus();
@@ -1375,6 +1480,7 @@ function clearQuickAdd() {
   quickAdd.value = '';
   quickAddSubmit.hidden = true;
   setQuickAddDestination(0);
+  setDestinationPicker(false);
 }
 
 quickAdd.addEventListener('input', () => { quickAddSubmit.hidden = !quickAdd.value.trim(); });
