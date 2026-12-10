@@ -528,6 +528,32 @@
 #quickActions, #quickActionsBtn, #reachSpace, .quick-destination { display: none; }
 
 @media (max-width: 767px) {
+  :root {
+    --dock-surface: #fafaff;
+    --dock-edge: #c7cad4;
+    --dock-icon: #5f626f;
+    --composer-surface: #ffffff;
+    --composer-edge: #bfc4d1;
+    --composer-hint: #555967;
+    --composer-chip: #e9ebf2;
+    --composer-chip-text: #4d5161;
+  }
+  [data-theme="dark"] {
+    --dock-surface: #252a34;
+    --dock-edge: #505d71;
+    --dock-icon: #dde5f2;
+    --composer-surface: #20252d;
+    --composer-edge: #58677f;
+    --composer-hint: #d3dfef;
+    --composer-chip: #343e51;
+    --composer-chip-text: #f1f6ff;
+  }
+  .glass-nav-wrap .glass-panel { background: var(--dock-surface); border-color: var(--dock-edge); }
+  .glass-nav-wrap .nav-btn:not(.active) { color: var(--dock-icon); }
+  #tasksView #quickAddWrap { background: var(--composer-surface); border-color: var(--composer-edge); }
+  #quickAddInput::placeholder { color: var(--composer-hint); }
+  #quickAddWrap #quickAddFullBtn { background: var(--composer-chip); color: var(--composer-hint); }
+
   .header-actions { display: none; }
   #quickActionsBtn { display: grid; place-items: center; }
   .nav-btn.active { touch-action: none; }
@@ -596,7 +622,7 @@
   .quick-destination { display: block; position: relative; flex: 0 0 auto; }
   #quickAddDestination {
     display: flex; align-items: center; gap: 4px; min-height: 34px; padding: 0 8px; border: 0; border-radius: 30px;
-    background: var(--bg-input); color: var(--text-2); cursor: pointer;
+    background: var(--composer-chip); color: var(--composer-chip-text); cursor: pointer;
     font-family: inherit; font-weight: 650; font-size: 11px; touch-action: none;
   }
   #quickAddDestination.future { background: var(--accent-faded); color: var(--accent); }
