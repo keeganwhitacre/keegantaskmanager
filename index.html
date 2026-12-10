@@ -364,11 +364,8 @@
         </button>
       </div>
     </div>
-    <section id="quickActions" aria-labelledby="quickActionsTitle" hidden>
-      <div class="quick-actions-heading">
-        <h2 id="quickActionsTitle">Quick actions</h2>
-        <button type="button" id="closeQuickActions" class="icon-btn" aria-label="Close quick actions">×</button>
-      </div>
+    <section id="quickActions" aria-label="Quick actions" inert>
+      <button type="button" id="closeQuickActions" aria-label="Close quick actions"></button>
       <div id="quickActionItems"></div>
     </section>
   </nav>
@@ -415,7 +412,10 @@
           <svg viewBox="0 0 24 24" fill="none"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
         </button>
         <input class="quick-add-input" id="quickAddInput" type="text" placeholder="I need to…" aria-label="Add a task for today" autocapitalize="sentences" enterkeyhint="done" required>
-        <button type="button" id="quickAddDestination" aria-label="Add to Today. Change destination">Today</button>
+        <div class="quick-destination">
+          <button type="button" id="quickAddDestination" aria-label="Add to Today. Change destination" aria-controls="destinationPicker" aria-expanded="false"><span>Today</span><svg viewBox="0 0 12 16" aria-hidden="true"><path d="m3 5 3-3 3 3m-6 6 3 3 3-3"/></svg></button>
+          <div id="destinationPicker" role="group" aria-label="Quick Add destination" inert></div>
+        </div>
         <button type="submit" class="quick-add-submit" id="quickAddSubmit" aria-label="Add task" hidden>
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 4 4L19 6"/></svg>
         </button>
