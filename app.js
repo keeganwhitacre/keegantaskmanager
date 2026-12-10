@@ -1514,45 +1514,89 @@ document.addEventListener('pointerdown', event => {
 });
 const visualViewport = window.visualViewport;
 const touchScreen = matchMedia('(pointer: coarse)');
+const standaloneCapture = navigator.standalone === true;
+const viewportRoot = document.documentElement;
 let restingViewportHeight = visualViewport?.height ?? window.innerHeight;
-let layoutWidth = document.documentElement.clientWidth;
+let layoutWidth = viewportRoot.clientWidth;
 let composerViewportFrame = 0;
+let keyboardPreparation;
 
 function updateComposerViewport() {
   composerViewportFrame = 0;
   const viewportHeight = visualViewport?.height ?? window.innerHeight;
-  const { clientHeight, clientWidth } = document.documentElement;
+  const { clientHeight, clientWidth } = viewportRoot;
   const focused = document.activeElement === quickAdd && mobileLayout.matches && touchScreen.matches;
   if (clientWidth !== layoutWidth) {
     layoutWidth = clientWidth;
     restingViewportHeight = viewportHeight;
   } else if (!focused) restingViewportHeight = Math.max(restingViewportHeight, viewportHeight);
 
-  const visibleBottom = viewportHeight + (visualViewport?.offsetTop ?? 0);
-  const keyboard = focused && (visualViewport?.scale ?? 1) < 1.05
+  const offsetTop = visualViewport?.offsetTop ?? 0;
+  const visibleBottom = viewportHeight + offsetTop;
+  const unzoomed = Math.abs((visualViewport?.scale ?? 1) - 1) < .05;
+  const keyboard = focused && unzoomed
     && Math.max(clientHeight - visibleBottom, restingViewportHeight - viewportHeight) > 105;
+
+  const pinStandalonePage = standaloneCapture && focused && unzoomed;
+  viewportRoot.classList.toggle('quick-add-standalone-focus', pinStandalonePage);
+  if (pinStandalonePage) {
+    // The installed app can pan its visual viewport even with a fixed body.
+    if (window.scrollY) window.scrollTo(0, 0);
+    tasksView.style.setProperty('--quick-add-page-pan', window.scrollY + offsetTop + 'px');
+  } else {
+    tasksView.style.removeProperty('--quick-add-page-pan');
+  }
+
   // Measure the fixed positioning boundary independently of the standalone body's height.
   const fixedBottom = keyboard
     ? composer.getBoundingClientRect().bottom + parseFloat(getComputedStyle(composer).bottom)
     : clientHeight;
   tasksView.classList.toggle('quick-add-keyboard', keyboard);
-  if (keyboard) tasksView.style.setProperty('--quick-add-keyboard-inset', Math.max(0, fixedBottom - visibleBottom) + 'px');
-  else tasksView.style.removeProperty('--quick-add-keyboard-inset');
+  if (keyboard) {
+    tasksView.style.setProperty('--quick-add-keyboard-inset', Math.max(0, fixedBottom - visibleBottom) + 'px');
+    finishKeyboardPreparation();
+  } else {
+    tasksView.style.removeProperty('--quick-add-keyboard-inset');
+  }
 }
 
 function queueComposerViewport() {
   if (!composerViewportFrame) composerViewportFrame = requestAnimationFrame(updateComposerViewport);
 }
 
+function finishKeyboardPreparation() {
+  clearTimeout(keyboardPreparation);
+  tasksView.classList.remove('quick-add-preparing');
+}
+
 quickAdd.addEventListener('focus', () => {
   setReach(false);
   setQuickActions(false, false);
+  if (standaloneCapture && mobileLayout.matches && touchScreen.matches
+    && Math.abs((visualViewport?.scale ?? 1) - 1) < .05) {
+    // Lift the input before WebKit tries to reveal its original position behind the keyboard.
+    tasksView.style.setProperty('--quick-add-start-bottom', Math.round(restingViewportHeight * .48) + 'px');
+    viewportRoot.classList.add('quick-add-standalone-focus');
+    tasksView.classList.add('quick-add-preparing');
+    keyboardPreparation = setTimeout(finishKeyboardPreparation, 550);
+  }
   queueComposerViewport();
 });
-quickAdd.addEventListener('blur', queueComposerViewport);
+quickAdd.addEventListener('blur', () => {
+  finishKeyboardPreparation();
+  viewportRoot.classList.remove('quick-add-standalone-focus');
+  tasksView.style.removeProperty('--quick-add-start-bottom');
+  tasksView.style.removeProperty('--quick-add-page-pan');
+  queueComposerViewport();
+});
 visualViewport?.addEventListener('resize', queueComposerViewport, { passive: true });
 visualViewport?.addEventListener('scroll', queueComposerViewport, { passive: true });
+window.addEventListener('scroll', queueComposerViewport, { passive: true });
 window.addEventListener('resize', () => {
+  if (!mobileLayout.matches) {
+    finishKeyboardPreparation();
+    viewportRoot.classList.remove('quick-add-standalone-focus');
+  }
   stopControlMorph();
   queueComposerViewport();
 }, { passive: true });

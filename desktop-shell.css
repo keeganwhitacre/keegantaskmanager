@@ -528,11 +528,28 @@
 #quickActions, #quickActionsBtn, #reachSpace, .quick-destination { display: none; }
 
 @media (max-width: 767px) {
+  [data-theme="dark"] .glass-panel, [data-theme="dark"] #quickAddWrap {
+    background: var(--bg-surface);
+  }
+
+  html.quick-add-standalone-focus {
+    overflow: hidden; overscroll-behavior: none;
+  }
+  .quick-add-standalone-focus body {
+    position: fixed; inset: 0 0 auto; overscroll-behavior: none;
+  }
+  .quick-add-standalone-focus #tasksView {
+    position: relative; top: var(--quick-add-page-pan, 0px);
+  }
+
   #tasksView { --composer-offset: 91px; }
   #tasksView:has(#destinationPicker:not([inert])) { --composer-offset: 111px; }
   #tasksView #quickAddWrap {
     bottom: calc(max(23px, var(--safe-bottom)) + var(--composer-offset));
     transition: bottom .22s cubic-bezier(.2,.8,.25,1), opacity .14s ease .085s;
+  }
+  #tasksView.quick-add-preparing #quickAddWrap {
+    bottom: var(--quick-add-start-bottom); transition: none;
   }
   #tasksView.quick-add-keyboard #quickAddWrap {
     bottom: calc(var(--quick-add-keyboard-inset) + 10px);
