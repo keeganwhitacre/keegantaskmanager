@@ -230,7 +230,7 @@
 
 @media (max-width: 767px) {
   .toast.undo-toast { top: auto; bottom: calc(max(23px, var(--safe-bottom)) + 85px); max-width: calc(100% - 32px); }
-  body:has(#tasksView[data-view="today"]) .toast.undo-toast { bottom: calc(max(23px, var(--safe-bottom)) + 139px); }
+  body:has(#tasksView[data-view="today"]) .toast.undo-toast { bottom: calc(max(23px, var(--safe-bottom)) + 154px); }
   .toast.undo-toast button { min-height: 32px; padding: 0 4px; }
   .glass-nav-wrap.nav-scrolled-away:not(:focus-within) { transform: translateY(120px); opacity: 0; }
   .glass-nav-wrap.nav-scrolled-away:not(:focus-within) .glass-panel { pointer-events: none; }
@@ -528,37 +528,21 @@
 #quickActions, #quickActionsBtn, #reachSpace, .quick-destination { display: none; }
 
 @media (max-width: 767px) {
-  :root {
-    --dock-surface: #fafaff;
-    --dock-edge: #c7cad4;
-    --dock-icon: #5f626f;
-    --composer-surface: #ffffff;
-    --composer-edge: #bfc4d1;
-    --composer-hint: #555967;
-    --composer-chip: #e9ebf2;
-    --composer-chip-text: #4d5161;
+  #tasksView { --composer-offset: 91px; }
+  #tasksView:has(#destinationPicker:not([inert])) { --composer-offset: 111px; }
+  #tasksView #quickAddWrap {
+    bottom: calc(max(23px, var(--safe-bottom)) + var(--composer-offset));
+    transition: bottom .22s cubic-bezier(.2,.8,.25,1);
   }
-  [data-theme="dark"] {
-    --dock-surface: #252a34;
-    --dock-edge: #505d71;
-    --dock-icon: #dde5f2;
-    --composer-surface: #20252d;
-    --composer-edge: #58677f;
-    --composer-hint: #d3dfef;
-    --composer-chip: #343e51;
-    --composer-chip-text: #f1f6ff;
+  #tasksView[data-view="today"] #taskScroll {
+    padding-bottom: calc(max(23px, var(--safe-bottom)) + var(--composer-offset) + 63px);
   }
-  .glass-nav-wrap .glass-panel { background: var(--dock-surface); border-color: var(--dock-edge); }
-  .glass-nav-wrap .nav-btn:not(.active) { color: var(--dock-icon); }
-  #tasksView #quickAddWrap { background: var(--composer-surface); border-color: var(--composer-edge); }
-  #quickAddInput::placeholder { color: var(--composer-hint); }
-  #quickAddWrap #quickAddFullBtn { background: var(--composer-chip); color: var(--composer-hint); }
 
   .header-actions { display: none; }
   #quickActionsBtn { display: grid; place-items: center; }
   .nav-btn.active { touch-action: none; }
 
-  #quickActions, #destinationPicker {
+  #quickActions {
     color: var(--text-1);
     border: 0.5px solid rgba(255,255,255,.8);
     background: rgba(250,250,254,.82);
@@ -566,7 +550,7 @@
     backdrop-filter: blur(28px) saturate(170%);
     box-shadow: 0 10px 24px -12px rgba(0,0,0,.34), inset 0 1px 0 rgba(255,255,255,.7);
   }
-  [data-theme="dark"] :is(#quickActions, #destinationPicker) {
+  [data-theme="dark"] #quickActions {
     border-color: rgba(255,255,255,.15);
     background: rgba(31,31,35,.88);
     box-shadow: 0 12px 26px -8px rgba(0,0,0,.65), inset 0 1px 0 rgba(255,255,255,.05);
@@ -620,39 +604,55 @@
 
   #quickAddWrap .quick-add-row { gap: 8px; }
   .quick-destination { display: block; position: relative; flex: 0 0 auto; }
-  #quickAddDestination {
-    display: flex; align-items: center; gap: 4px; min-height: 34px; padding: 0 8px; border: 0; border-radius: 30px;
-    background: var(--composer-chip); color: var(--composer-chip-text); cursor: pointer;
-    font-family: inherit; font-weight: 650; font-size: 11px; touch-action: none;
+  #quickAddDestination, #destinationPicker button {
+    height: 34px; width: 92px; padding: 0 8px; border: .5px solid var(--destination-edge);
+    border-radius: 30px; background: var(--destination-fill); color: var(--destination-ink);
+    font-family: inherit; font-weight: 650; font-size: 11px; touch-action: none; cursor: pointer;
   }
-  #quickAddDestination.future { background: var(--accent-faded); color: var(--accent); }
+  #quickAddDestination { display: flex; align-items: center; justify-content: center; gap: 4px; }
   #quickAddDestination svg { width: 10px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+  .quick-destination:has(#destinationPicker:not([inert])) #quickAddDestination { opacity: 0; }
+
+  [data-destination="0"], #quickAddDestination:not([data-destination]) {
+    --destination-fill: #e6f0fc; --destination-ink: #12599e; --destination-edge: #bcd7f4;
+  }
+  [data-destination="1"] {
+    --destination-fill: #fff4d5; --destination-ink: #795600; --destination-edge: #ead796;
+  }
+  [data-destination="2"] {
+    --destination-fill: #feecdf; --destination-ink: #923f15; --destination-edge: #efc8a9;
+  }
+  [data-theme="dark"] :is([data-destination="0"], #quickAddDestination:not([data-destination])) {
+    --destination-fill: #172b42; --destination-ink: #a9d2ff; --destination-edge: #315777;
+  }
+  [data-theme="dark"] [data-destination="1"] {
+    --destination-fill: #362d18; --destination-ink: #f9d986; --destination-edge: #64502a;
+  }
+  [data-theme="dark"] [data-destination="2"] {
+    --destination-fill: #39261c; --destination-ink: #ffc09b; --destination-edge: #6f4731;
+  }
 
   #destinationPicker {
-    --destination-row: 36px;
-    position: absolute; z-index: 1; right: 0; bottom: calc(100% + 13px); min-width: 123px;
-    padding: 4px; border-radius: 17px; isolation: isolate;
-    opacity: 0; visibility: hidden; pointer-events: none; transform: translateY(6px) scale(.96); transform-origin: bottom right;
-    transition: opacity .14s ease, transform .18s ease, visibility 0s linear .18s;
+    position: absolute; z-index: 1; inset: 50% 0 auto; height: 0; perspective: 185px;
+    visibility: hidden; pointer-events: none; transition: visibility 0s linear .2s;
   }
-  #destinationPicker:not([inert]) {
-    opacity: 1; visibility: visible; pointer-events: auto; transform: none;
-    transition: opacity .13s ease, transform .2s cubic-bezier(.2,.8,.25,1.08), visibility 0s;
-  }
-  #destinationPicker::before {
-    content: ''; position: absolute; z-index: -1; inset: 4px 4px auto;
-    height: var(--destination-row); border-radius: 12px; background: var(--accent-faded);
-    transform: translateY(calc(var(--destination-position, 0) * var(--destination-row)));
-  }
+  #destinationPicker:not([inert]) { visibility: visible; transition: none; }
   #destinationPicker button {
-    display: block; width: 100%; height: var(--destination-row); padding: 0 12px;
-    border: 0; border-radius: 12px; background: none; color: var(--text-2);
-    font-family: inherit; font-size: 13px; font-weight: 600; text-align: left; cursor: pointer;
+    position: absolute; inset: -17px 0 auto; width: 100%; text-align: center;
+    opacity: 0; transform: scale(.86);
+    transition: transform .2s cubic-bezier(.2,.83,.25,1), opacity .16s ease;
   }
-  #destinationPicker button.preview { color: var(--accent); }
+  #destinationPicker:not([inert]) button {
+    opacity: var(--wheel-opacity, 0);
+    transform: translateY(var(--wheel-y, 0px)) rotateX(var(--wheel-angle, 0deg)) scale(var(--wheel-scale, 1));
+    pointer-events: auto;
+  }
+  #destinationPicker.rolling button { transition: none; }
+  #destinationPicker button.preview { box-shadow: 0 2px 8px rgba(0,0,0,.12); }
 
   @media (prefers-reduced-motion: reduce) {
     #reachSpace { transition: none; }
-    #quickActions, #quickActions:not([inert]), #destinationPicker, #destinationPicker:not([inert]), .quick-action svg { transition: none; }
+    #quickActions, #quickActions:not([inert]), #destinationPicker, #destinationPicker button,
+    #tasksView #quickAddWrap, .quick-action svg { transition: none; }
   }
 }
