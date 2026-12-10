@@ -463,6 +463,25 @@
       <button type="submit" class="sheet-btn primary" id="saveTaskBtn">Add Task</button>
       <button type="button" class="sheet-btn danger" id="deleteTaskBtn" hidden>Delete Task</button>
       <button type="button" class="sheet-btn" id="mobileMoveBtn" hidden></button>
+      <button type="button" class="sheet-btn" id="rescheduleBtn" hidden>Schedule…</button>
+    </form>
+  </section>
+
+  <section class="sheet" id="scheduleSheet" role="dialog" aria-modal="true" aria-labelledby="scheduleTitle" inert>
+    <div class="handle" aria-hidden="true"></div>
+    <div class="sheet-heading">
+      <h2 class="sheet-title" id="scheduleTitle">Schedule task</h2>
+      <button type="button" id="closeScheduleSheet" class="icon-btn" aria-label="Cancel scheduling"><svg viewBox="0 0 24 24" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
+    </div>
+    <div class="schedule-options">
+      <button type="button" class="sheet-btn" id="scheduleTomorrow">Tomorrow</button>
+      <button type="button" class="sheet-btn" id="scheduleMonday">Next Monday</button>
+      <button type="button" class="sheet-btn" id="scheduleSomeday">Someday</button>
+    </div>
+    <form id="scheduleForm">
+      <label class="sheet-label" for="scheduleDate">Pick a date</label>
+      <input class="input" id="scheduleDate" type="date" required>
+      <button type="submit" class="sheet-btn primary">Schedule</button>
     </form>
   </section>
 
