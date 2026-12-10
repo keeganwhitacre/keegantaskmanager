@@ -524,3 +524,69 @@
   color: var(--text-1);
   font-size: 11px;
 }
+
+#quickActions, #quickActionsBtn, #reachSpace, #quickAddDestination { display: none; }
+
+@media (max-width: 767px) {
+  .header-actions { display: none; }
+  #quickActionsBtn { display: grid; place-items: center; }
+  .nav-btn.active { touch-action: none; }
+
+  #quickActions {
+    display: block; position: absolute; left: 50%; bottom: calc(100% + 26px);
+    transform: translateX(-50%); width: min(340px, calc(100% - 32px));
+    padding: 12px; border: 0.5px solid var(--border-md); border-radius: 21px;
+    color: var(--text-1); background: var(--bg-surface);
+    box-shadow: 0 12px 36px rgba(0,0,0,.18); pointer-events: auto;
+    animation: quick-actions-in .2s cubic-bezier(.2,.8,.3,1) both;
+  }
+  @keyframes quick-actions-in {
+    from { opacity: 0; transform: translate(-50%, 10px) scale(.98); }
+    to { opacity: 1; transform: translate(-50%, 0) scale(1); }
+  }
+  .quick-actions-heading { display: flex; align-items: center; justify-content: space-between; padding-left: 5px; }
+  .quick-actions-heading h2 { margin: 0; font-size: 16px; }
+  #closeQuickActions { font-size: 22px; }
+  #quickActionItems { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+  .quick-action {
+    display: grid; place-items: center; gap: 4px; min-height: 54px;
+    padding: 6px 4px; border: 0; border-radius: 12px; cursor: pointer;
+    background: var(--bg-canvas); color: var(--text-1);
+    font-family: inherit; font-size: 12px; font-weight: 600;
+  }
+  .quick-action svg {
+    width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.75;
+    stroke-linecap: round; stroke-linejoin: round;
+  }
+  .quick-action[aria-expanded="true"], .quick-action[aria-pressed="true"] {
+    color: var(--accent); background: var(--accent-faded);
+  }
+  #quickActions #filterRow { margin: 8px 0 0; padding: 4px 0 0; }
+
+  #reachSpace {
+    display: grid; flex: 0 0 auto; height: 0; place-items: end center;
+    overflow: clip;
+    transition: height .26s cubic-bezier(.2,.8,.25,1);
+  }
+  #tasksView.reach-active #reachSpace { height: clamp(80px, 21dvh, 170px); }
+  #tasksView.reach-dragging #reachSpace { height: var(--reach-preview); transition: none; }
+  #exitReach {
+    display: grid; place-items: center; width: 64px; height: 36px;
+    padding: 0; border: 0; background: transparent; cursor: pointer;
+  }
+  #exitReach::after { content: ''; border-radius: 4px; width: 32px; height: 4px; background: var(--border-md); }
+
+  #quickAddWrap .quick-add-row { gap: 8px; }
+  #quickAddForm:not(:has(#quickAddInput:focus)) { touch-action: pan-y pinch-zoom; }
+  #quickAddDestination {
+    display: block; flex: 0 0 auto; min-height: 34px; padding: 0 9px; border: 0; border-radius: 30px;
+    background: var(--bg-input); color: var(--text-2); cursor: pointer;
+    font-family: inherit; font-weight: 650; font-size: 11px; touch-action: none;
+  }
+  #quickAddDestination.future { background: var(--accent-faded); color: var(--accent); }
+
+  @media (prefers-reduced-motion: reduce) {
+    #reachSpace { transition: none; }
+    #quickActions { animation: none; }
+  }
+}

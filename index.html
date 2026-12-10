@@ -364,9 +364,19 @@
         </button>
       </div>
     </div>
+    <section id="quickActions" aria-labelledby="quickActionsTitle" hidden>
+      <div class="quick-actions-heading">
+        <h2 id="quickActionsTitle">Quick actions</h2>
+        <button type="button" id="closeQuickActions" class="icon-btn" aria-label="Close quick actions">×</button>
+      </div>
+      <div id="quickActionItems"></div>
+    </section>
   </nav>
 
   <main id="tasksView" data-view="today">
+    <div id="reachSpace">
+      <button type="button" id="exitReach" aria-label="Return tasks to the top" hidden></button>
+    </div>
     <header class="header content-centerer">
       <div class="header-top">
         <div class="view-heading">
@@ -374,6 +384,9 @@
           <p class="desktop-task-count desktop-only" id="desktopTaskCount"></p>
           <div class="sync-indicator" id="syncBar" role="status"><span id="syncMsg">Saved locally</span></div>
         </div>
+        <button type="button" id="quickActionsBtn" class="icon-btn" aria-label="Quick actions" aria-controls="quickActions" aria-expanded="false">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h.01m7 0h.01m7 0h.01" stroke-width="3.5" stroke-linecap="round"/></svg>
+        </button>
         <div class="header-actions">
           <button type="button" class="icon-btn" id="reorderBtn" aria-label="Reorder Today" aria-pressed="false" title="Reorder Today" hidden>
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5v14m-3-3 3 3 3-3M17 19V5m-3 3 3-3 3 3"/></svg>
@@ -402,6 +415,7 @@
           <svg viewBox="0 0 24 24" fill="none"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
         </button>
         <input class="quick-add-input" id="quickAddInput" type="text" placeholder="I need to…" aria-label="Add a task for today" autocapitalize="sentences" enterkeyhint="done" required>
+        <button type="button" id="quickAddDestination" aria-label="Add to Today. Change destination">Today</button>
         <button type="submit" class="quick-add-submit" id="quickAddSubmit" aria-label="Add task" hidden>
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 4 4L19 6"/></svg>
         </button>
