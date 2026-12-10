@@ -427,6 +427,13 @@
         <kbd class="desktop-key desktop-only" aria-hidden="true">N</kbd>
       </form>
       <span class="quick-add-status" id="quickAddStatus" role="status"></span>
+      <section class="quick-add-batch" id="quickAddBatch" aria-label="Review pasted tasks" hidden>
+        <ul id="batchTaskList" class="batch-task-list"></ul>
+        <div class="batch-actions">
+          <button type="button" id="cancelBatchBtn" class="sheet-btn">Cancel</button>
+          <button type="button" id="confirmBatchBtn" class="sheet-btn primary"></button>
+        </div>
+      </section>
     </div>
     <div class="scroll-container" id="taskScroll">
       <div id="taskList" class="content-centerer"></div>
@@ -452,13 +459,22 @@
         <div class="sheet-label">Categories</div>
         <div class="chip-row" id="catRow"></div>
         <label class="sheet-label" for="taskNoteInput">Note</label>
-        <textarea class="input" id="taskNoteInput" placeholder="Context or links…" rows="3"></textarea>
+        <textarea class="input" id="taskNoteInput" placeholder="Context…" rows="3"></textarea>
+        <label class="sheet-label" for="taskLinkInput">Link</label>
+        <input class="input" id="taskLinkInput" type="text" inputmode="url" placeholder="Web or Bear note link" autocapitalize="none" autocorrect="off" spellcheck="false">
         <label class="sheet-label" for="recurFrequency">Repeat</label>
         <select id="recurFrequency" class="input">
           <option value="">None</option><option value="daily">Daily</option><option value="weekly">Weekly</option><option value="monthly">Monthly</option>
         </select>
         <label class="editor-option" id="recurIntervalWrap" hidden>
           Every <input class="input" id="recurInterval" type="number" min="1" value="1" aria-label="Repeat interval"> <span id="recurUnitLabel"></span>
+        </label>
+        <label class="editor-option" id="recurModeWrap" hidden>
+          Repeat from
+          <select id="recurMode" class="input">
+            <option value="schedule">Scheduled date</option>
+            <option value="after">Completion date</option>
+          </select>
         </label>
       </details>
       <button type="submit" class="sheet-btn primary" id="saveTaskBtn">Add Task</button>

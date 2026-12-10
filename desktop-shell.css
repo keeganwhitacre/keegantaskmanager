@@ -90,6 +90,20 @@
 .task-cb { position: relative; }
 .task-cb::before { content: ""; position: absolute; inset: -10px; }
 .task-move { display: none; }
+.task-link {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  flex: 0 0 32px;
+  color: var(--accent);
+  background: var(--accent-faded);
+  border-radius: 9px;
+}
+.task-link svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+.task-link:hover { background: var(--bg-input); }
+.today-complete strong { color: var(--text-1); }
+
 .task-title-button {
   display: block; text-align: left; border: 0; background: transparent; color: inherit;
   font: inherit; width: 100%; cursor: pointer;
@@ -124,6 +138,30 @@
 .quick-add-submit svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; }
 .quick-add-submit:not([hidden]) + .desktop-key { display: none; }
 .quick-add-status { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.quick-add-batch {
+  position: absolute;
+  bottom: calc(100% + 8px);
+  inset-inline: 0;
+  padding: 12px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-md);
+  border-radius: 16px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, .12);
+}
+.batch-task-list {
+  max-height: min(28dvh, 260px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 0 6px 0 24px;
+  color: var(--text-2);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.batch-task-list li + li { margin-top: 5px; }
+.batch-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
+.batch-actions .sheet-btn { width: auto; margin: 0; padding: 9px 13px; font-size: 14px; }
+#recurModeWrap .input { width: auto; min-width: 0; margin: 0; }
+
 #quickAddWrap:focus-within { z-index: 95; }
 #quickAddWrap .quick-add-btn-trigger { width: 34px; height: 34px; flex-shrink: 0; }
 
@@ -415,6 +453,7 @@
     color: var(--accent);
   }
   #quickAddWrap .quick-add-input { font-size: 14px; }
+  .quick-add-batch { top: calc(100% + 8px); bottom: auto; }
 
   #taskScroll, #tasksView:not([data-view="today"]) #taskScroll { padding: 0 var(--workspace-inset) 40px; }
   #taskList { max-width: var(--workspace-content); margin: 0; }
