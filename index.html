@@ -41,7 +41,7 @@
           const fields = 'input, textarea, [contenteditable="true"]';
           if (!event.target.matches?.(fields)) return;
           setTimeout(() => {
-            if (document.activeElement?.matches(fields)) return;
+            if (document.activeElement?.matches(fields) || root.classList.contains('quick-add-standalone-focus')) return;
             window.scrollTo(0, 0);
             document.body.scrollTop = 0;
             fitStandaloneViewport();

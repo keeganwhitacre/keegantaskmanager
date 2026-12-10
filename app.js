@@ -1520,6 +1520,7 @@ let restingViewportHeight = visualViewport?.height ?? window.innerHeight;
 let layoutWidth = viewportRoot.clientWidth;
 let composerViewportFrame = 0;
 let keyboardPreparation;
+let keyboardDismissal;
 
 function updateComposerViewport() {
   composerViewportFrame = 0;
@@ -1529,23 +1530,22 @@ function updateComposerViewport() {
   if (clientWidth !== layoutWidth) {
     layoutWidth = clientWidth;
     restingViewportHeight = viewportHeight;
-  } else if (!focused) restingViewportHeight = Math.max(restingViewportHeight, viewportHeight);
+  } else if (!focused && !keyboardDismissal) restingViewportHeight = Math.max(restingViewportHeight, viewportHeight);
 
   const offsetTop = visualViewport?.offsetTop ?? 0;
   const visibleBottom = viewportHeight + offsetTop;
   const unzoomed = Math.abs((visualViewport?.scale ?? 1) - 1) < .05;
-  const keyboard = focused && unzoomed
-    && Math.max(clientHeight - visibleBottom, restingViewportHeight - viewportHeight) > 105;
+  const coveredHeight = Math.max(clientHeight - visibleBottom, restingViewportHeight - viewportHeight);
+  if (keyboardDismissal && (coveredHeight <= 24 || !mobileLayout.matches || openedSheet)) clearKeyboardDismissal();
+  const keyboard = unzoomed && ((focused && coveredHeight > 105) || Boolean(keyboardDismissal));
 
-  const pinStandalonePage = standaloneCapture && focused && unzoomed;
+  const pinStandalonePage = standaloneCapture && unzoomed && (focused || keyboard);
+  const wasPinned = viewportRoot.classList.contains('quick-add-standalone-focus');
   viewportRoot.classList.toggle('quick-add-standalone-focus', pinStandalonePage);
-  if (pinStandalonePage) {
-    // The installed app can pan its visual viewport even with a fixed body.
-    if (window.scrollY) window.scrollTo(0, 0);
-    tasksView.style.setProperty('--quick-add-page-pan', window.scrollY + offsetTop + 'px');
-  } else {
-    tasksView.style.removeProperty('--quick-add-page-pan');
-  }
+  if ((pinStandalonePage || wasPinned) && window.scrollY) window.scrollTo(0, 0);
+  // Follow the visual viewport once the keyboard has actually reduced its height.
+  if (pinStandalonePage && keyboard) tasksView.style.setProperty('--quick-add-page-pan', window.scrollY + offsetTop + 'px');
+  else tasksView.style.removeProperty('--quick-add-page-pan');
 
   // Measure the fixed positioning boundary independently of the standalone body's height.
   const fixedBottom = keyboard
@@ -1569,25 +1569,62 @@ function finishKeyboardPreparation() {
   tasksView.classList.remove('quick-add-preparing');
 }
 
+function clearKeyboardDismissal() {
+  clearTimeout(keyboardDismissal);
+  keyboardDismissal = undefined;
+}
+
+function useStandaloneCapture() {
+  return standaloneCapture && mobileLayout.matches && touchScreen.matches
+    && Math.abs((visualViewport?.scale ?? 1) - 1) < .05;
+}
+
+function prepareStandaloneComposer() {
+  // Pre-position the field before requesting focus so WebKit measures it above the dock.
+  tasksView.style.setProperty('--quick-add-start-bottom', Math.round(restingViewportHeight * .48) + 'px');
+  viewportRoot.classList.add('quick-add-standalone-focus');
+  tasksView.classList.add('quick-add-preparing');
+  clearTimeout(keyboardPreparation);
+  keyboardPreparation = setTimeout(finishKeyboardPreparation, 550);
+}
+
+quickAdd.addEventListener('pointerdown', event => {
+  if (event.pointerType === 'touch' && useStandaloneCapture() && document.activeElement !== quickAdd) {
+    event.preventDefault();
+  }
+});
+quickAdd.addEventListener('click', event => {
+  if (!useStandaloneCapture() || document.activeElement === quickAdd) return;
+  event.preventDefault();
+  prepareStandaloneComposer();
+  quickAdd.focus({ preventScroll: true });
+  queueComposerViewport();
+});
 quickAdd.addEventListener('focus', () => {
+  clearKeyboardDismissal();
   setReach(false);
   setQuickActions(false, false);
-  if (standaloneCapture && mobileLayout.matches && touchScreen.matches
-    && Math.abs((visualViewport?.scale ?? 1) - 1) < .05) {
-    // Lift the input before WebKit tries to reveal its original position behind the keyboard.
-    tasksView.style.setProperty('--quick-add-start-bottom', Math.round(restingViewportHeight * .48) + 'px');
-    viewportRoot.classList.add('quick-add-standalone-focus');
-    tasksView.classList.add('quick-add-preparing');
-    keyboardPreparation = setTimeout(finishKeyboardPreparation, 550);
-  }
+  if (useStandaloneCapture() && !tasksView.classList.contains('quick-add-preparing')) prepareStandaloneComposer();
   queueComposerViewport();
 });
 quickAdd.addEventListener('blur', () => {
   finishKeyboardPreparation();
-  viewportRoot.classList.remove('quick-add-standalone-focus');
   tasksView.style.removeProperty('--quick-add-start-bottom');
-  tasksView.style.removeProperty('--quick-add-page-pan');
+  if (useStandaloneCapture() && tasksView.classList.contains('quick-add-keyboard')) {
+    // Leave the composer and dock in their keyboard state during the native exit animation.
+    keyboardDismissal = setTimeout(() => {
+      clearKeyboardDismissal();
+      queueComposerViewport();
+    }, 550);
+  }
   queueComposerViewport();
+});
+document.addEventListener('focusin', event => {
+  if (!keyboardDismissal || event.target === quickAdd) return;
+  if (openedSheet || event.target.matches('input, textarea, [contenteditable="true"]')) {
+    clearKeyboardDismissal();
+    queueComposerViewport();
+  }
 });
 visualViewport?.addEventListener('resize', queueComposerViewport, { passive: true });
 visualViewport?.addEventListener('scroll', queueComposerViewport, { passive: true });
