@@ -10,6 +10,7 @@ const taskScroll = byId('taskScroll');
 const tasksView = byId('tasksView');
 const nav = document.querySelector('.glass-nav-wrap');
 const quickAdd = byId('quickAddInput');
+const quickAddSubmit = byId('quickAddSubmit');
 const searchWrap = byId('searchWrap');
 const filterRow = byId('filterRow');
 const search = byId('searchInput');
@@ -148,7 +149,7 @@ function persistTasks(message, undo, renderDelay = 0) {
   saveLocal();
   if (renderDelay) setTimeout(render, renderDelay);
   else render();
-  showToast(message, undo);
+  if (message) showToast(message, undo);
 }
 
 function performTaskAction(id, action, renderDelay) {
@@ -625,7 +626,7 @@ function saveTask(event) {
   if (original) state.tasks[index] = task;
   else {
     state.tasks.unshift(task);
-    quickAdd.value = '';
+    clearQuickAdd();
   }
   closeSheet();
   persistTasks(original ? 'Task saved' : 'Added to Today');
@@ -909,14 +910,36 @@ document.addEventListener('keydown', event => {
   if (!event.repeat || ['ArrowUp', 'ArrowDown', 'j', 'k', 'shift+ArrowUp', 'shift+ArrowDown'].includes(binding)) action();
 });
 
+function clearQuickAdd() {
+  quickAdd.value = '';
+  quickAddSubmit.hidden = true;
+}
+
+quickAdd.addEventListener('input', () => { quickAddSubmit.hidden = !quickAdd.value.trim(); });
+quickAddSubmit.addEventListener('pointerdown', event => {
+  if (document.activeElement === quickAdd) event.preventDefault();
+});
 byId('quickAddForm').addEventListener('submit', event => {
   event.preventDefault();
   const title = quickAdd.value.trim();
   if (!title) return;
-  state.tasks.unshift({ id: uid(), title, pinnedToday: true, done: false, priority: 'md', categories: [] });
-  quickAdd.value = '';
-  if (!matchMedia('(pointer: fine)').matches) quickAdd.blur();
-  persistTasks('Added to Today');
+  const task = { id: uid(), title, pinnedToday: true, done: false, priority: 'md', categories: [] };
+  state.tasks.unshift(task);
+  clearQuickAdd();
+  const touch = !matchMedia('(pointer: fine)').matches;
+  if (touch) quickAdd.blur();
+  else quickAdd.focus();
+  persistTasks();
+
+  const row = taskRows().find(item => item.dataset.taskId === task.id)?.querySelector('.task');
+  if (row) {
+    byId('quickAddStatus').replaceChildren(document.createTextNode('Added ' + title + ' to Today'));
+    row.animate([{ backgroundColor: 'var(--accent-faded)' }, { backgroundColor: 'var(--bg-surface)' }], {
+      duration: 300, easing: reducedMotion.matches ? 'steps(1, end)' : 'ease-out',
+    });
+  } else {
+    showToast('Added to Today');
+  }
 });
 byId('quickAddFullBtn').addEventListener('click', () => openTaskEditor());
 byId('taskForm').addEventListener('submit', saveTask);

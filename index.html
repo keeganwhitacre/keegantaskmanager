@@ -421,8 +421,12 @@
           <svg viewBox="0 0 24 24" fill="none"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
         </button>
         <input class="quick-add-input" id="quickAddInput" type="text" placeholder="I need to…" aria-label="Add a task for today" autocapitalize="sentences" enterkeyhint="done" required>
+        <button type="submit" class="quick-add-submit" id="quickAddSubmit" aria-label="Add task" hidden>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 4 4L19 6"/></svg>
+        </button>
         <kbd class="desktop-key desktop-only" aria-hidden="true">N</kbd>
       </form>
+      <span class="quick-add-status" id="quickAddStatus" role="status"></span>
     </div>
     <div class="scroll-container" id="taskScroll">
       <div id="taskList" class="content-centerer"></div>

@@ -96,7 +96,7 @@ function showToast(message, undo) {
     toast.classList.remove('show');
     button.hidden = true;
     button.onclick = null;
-  }, button.hidden ? 2400 : 6500);
+  }, button.hidden ? 2400 : 4000);
 }
 
 // ── PUB/SUB EVENT BUS ──
