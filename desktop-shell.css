@@ -71,6 +71,10 @@
 .task-meta:not(:empty) { margin-top: 2px; }
 .task-meta .due { margin: 0; font: inherit; flex-shrink: 0; }
 .task-meta .cat { display: inline-block; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: inherit; }
+.category-choice { display: inline-flex; align-items: center; gap: 6px; }
+.task-category-picker { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
+.task-category-picker .sheet-label, .task-category-picker .chip-row { margin: 0; }
+.task-category-picker .s-chip { padding: 6px 10px; font-size: 13px; }
 .task-meta .cat::before { display: inline-block; vertical-align: 1px; width: 5px; height: 5px; margin-right: 4px; box-shadow: none; }
 .task-repeat { flex-shrink: 0; }
 .task-reorder {

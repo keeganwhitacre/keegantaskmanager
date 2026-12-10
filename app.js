@@ -1,9 +1,11 @@
-import { KEYS, CAT_LABEL, state, uid, esc, fmtShort, showToast, on, loadLocal, saveLocal, saveSettings, updateCategories } from './state.js';
+import { KEYS, CAT_LABEL, state, uid, esc, fmtShort, showToast, on, loadLocal, saveLocal, saveSettings } from './state.js';
 import { ghFetch, ghPush, initSync, restingStatus, testGhConnection } from './sync.js';
 
 const byId = id => document.getElementById(id);
 const viewNames = { finished: 'Finished', today: 'Today', upcoming: 'Upcoming' };
 const viewOrder = Object.keys(viewNames);
+const categoryLabels = { work: 'Work', personal: 'Personal' };
+const legacyCategoryGroups = { manuscript: 'work', lab: 'work', phd: 'work', conf: 'work', bel: 'personal', hobby: 'personal' };
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 const taskList = byId('taskList');
 const taskScroll = byId('taskScroll');
@@ -24,7 +26,10 @@ const rightIcon = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m10 6 6 
 let currentView = 'today';
 let lastTaskScrollTop = 0;
 let hiddenCategories = new Set();
-try { hiddenCategories = new Set(JSON.parse(localStorage.getItem('kw_hidden_categories_v1')) || []); } catch {}
+try {
+  const saved = JSON.parse(localStorage.getItem('kw_hidden_categories_v1'));
+  if (Array.isArray(saved)) hiddenCategories = new Set(saved.filter(key => Object.hasOwn(categoryLabels, key)));
+} catch {}
 let openedSheet = null;
 let previousFocus = null;
 let editingOrder = false;
@@ -261,8 +266,28 @@ function performTaskAction(id, action, renderDelay) {
   }, renderDelay);
 }
 
-function categoryClass(key) {
-  return 'cat-' + key.replace(/[^a-z0-9_-]/g, '_');
+function taskCategory(task) {
+  const keys = task?.categories || [];
+  const groups = new Set();
+  for (const key of keys) {
+    if (Object.hasOwn(categoryLabels, key)) groups.add(key);
+    else if (Object.hasOwn(legacyCategoryGroups, key)) groups.add(legacyCategoryGroups[key]);
+    else if (typeof CAT_LABEL[key] === 'string') {
+      const label = CAT_LABEL[key].trim().toLowerCase();
+      if (Object.hasOwn(categoryLabels, label)) groups.add(label);
+    }
+  }
+  return groups.size === 1 ? [...groups][0] : '';
+}
+
+function categoryButton(key, label, className) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = className + ' category-choice';
+  button.dataset.key = key;
+  button.dataset.category = key;
+  button.textContent = label;
+  return button;
 }
 
 function makeTaskRow(task, today, tomorrow) {
@@ -272,8 +297,9 @@ function makeTaskRow(task, today, tomorrow) {
   const row = document.createElement('div');
   row.className = `task${task.priority === 'hi' ? ' hi' : ''}${task.done ? ' done' : ''}`;
 
-  const categories = (task.categories || []).map(key =>
-    `<span class="cat ${categoryClass(key)}">${esc(CAT_LABEL[key] || key)}</span>`).join('');
+  const category = taskCategory(task);
+  const categoryBadge = category
+    ? `<span class="cat" data-category="${category}">${categoryLabels[category]}</span>` : '';
   const date = new Date(task.due + 'T00:00:00');
   const dateLabel = task.due === today ? 'today' : task.due === tomorrow ? 'tomorrow'
     : Number.isFinite(date.getTime()) ? fmtShort(date) : task.due;
@@ -287,7 +313,7 @@ function makeTaskRow(task, today, tomorrow) {
     <button type="button" class="task-cb" aria-label="${task.done ? 'Restore task' : 'Finish task'}"></button>
     <div class="task-body">
       <div class="task-title"><button type="button" class="task-title-button">${esc(title)}</button></div>
-      <div class="task-meta">${due}${repeat}${categories}</div>
+      <div class="task-meta">${due}${repeat}${categoryBadge}</div>
     </div>
     <button class="task-move" type="button">Move to ${viewNames[moveAction]} <span class="desktop-only" aria-hidden="true">→</span></button>
     ${editingOrder ? '<button class="task-reorder" type="button" title="Drag or use arrow keys"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 8h12M6 12h12M6 16h12"/></svg></button>' : ''}`;
@@ -423,7 +449,7 @@ function attachSwipe(wrap, row, id, left, right) {
 }
 
 function updateFilters() {
-  const names = [...hiddenCategories].map(key => CAT_LABEL[key]).filter(Boolean);
+  const names = [...hiddenCategories].map(key => categoryLabels[key]).filter(Boolean);
   byId('filterSummary').hidden = currentView !== 'today' || !names.length;
   byId('filterLabel').textContent = names.length === 1 ? `${names[0]} hidden` : `${names.length} categories hidden`;
   for (const button of filterRow.children) {
@@ -438,19 +464,9 @@ function saveFilters() {
   render();
 }
 
-function rebuildCategories() {
-  const style = byId('categoryColors') || Object.assign(document.createElement('style'), { id: 'categoryColors' });
-  const palette = ['#007aff', '#34c759', '#ff9500', '#af52de', '#5ac8fa'];
-  style.textContent = Object.keys(CAT_LABEL).filter(key => !['manuscript', 'lab', 'phd', 'conf', 'bel', 'personal', 'hobby'].includes(key))
-    .map((key, index) => `.${categoryClass(key)}::before { background: ${palette[index % palette.length]}; }`).join('\n');
-  if (!style.isConnected) document.head.append(style);
-
-  filterRow.replaceChildren(...Object.entries(CAT_LABEL).map(([key, label]) => {
-    const button = document.createElement('button');
-    button.type = 'button';
-    button.className = 'chip';
-    button.dataset.key = key;
-    button.textContent = label;
+function buildCategoryFilters() {
+  filterRow.replaceChildren(...Object.entries(categoryLabels).map(([key, label]) => {
+    const button = categoryButton(key, label, 'chip');
     button.addEventListener('click', () => {
       if (hiddenCategories.has(key)) hiddenCategories.delete(key);
       else hiddenCategories.add(key);
@@ -492,8 +508,8 @@ function render() {
   const query = search.value.trim().toLowerCase();
   const currentTasks = currentView === 'today' ? todayTasks(today)
     : state.tasks.filter(task => taskView(task, today) === currentView);
-  const tasks = currentTasks.filter(task => currentView !== 'today' || !(task.categories || []).some(key => hiddenCategories.has(key) && CAT_LABEL[key]))
-    .filter(task => !query || [task.title || task.text, task.note, task.link, ...(task.categories || []).map(key => CAT_LABEL[key])]
+  const tasks = currentTasks.filter(task => currentView !== 'today' || !hiddenCategories.has(taskCategory(task)))
+    .filter(task => !query || [task.title || task.text, task.note, task.link, categoryLabels[taskCategory(task)], ...(task.categories || []).map(key => CAT_LABEL[key])]
       .join(' ').toLowerCase().includes(query));
   if (currentView === 'finished') {
     tasks.sort((a, b) => (b.completedAt || '').localeCompare(a.completedAt || ''));
@@ -665,22 +681,22 @@ function openTaskEditor(task, focusTitle = false) {
   byId('recurFrequency').value = task?.recur?.freq || '';
   byId('recurInterval').value = task?.recur?.interval || 1;
   byId('recurMode').value = task?.recur?.mode || 'schedule';
-  byId('taskDetails').open = Boolean(task?.due || task?.note || task?.link || task?.categories?.length || task?.recur);
+  byId('taskDetails').open = Boolean(task?.due || task?.note || task?.link || task?.recur);
   updateRepeatField();
-  byId('catRow').replaceChildren(...Object.entries(CAT_LABEL).map(([key, label]) => {
-    const chip = document.createElement('button');
-    chip.type = 'button';
-    chip.className = 's-chip';
-    chip.textContent = label;
-    chip.dataset.key = key;
-    const setSelected = active => {
-      chip.classList.toggle('active', active);
-      chip.setAttribute('aria-pressed', active);
-    };
-    setSelected(task?.categories?.includes(key) || false);
-    chip.addEventListener('click', () => setSelected(!chip.classList.contains('active')));
-    return chip;
+  const categoryRow = byId('catRow');
+  function selectCategory(selected) {
+    for (const button of categoryRow.children) {
+      const active = button.dataset.key === selected;
+      button.classList.toggle('active', active);
+      button.setAttribute('aria-pressed', active);
+    }
+  }
+  categoryRow.replaceChildren(...Object.entries(categoryLabels).map(([key, label]) => {
+    const button = categoryButton(key, label, 's-chip');
+    button.addEventListener('click', () => selectCategory(button.classList.contains('active') ? '' : key));
+    return button;
   }));
+  selectCategory(taskCategory(task));
   initialTaskFields = readTaskFields();
   openSheet('addSheet', task && !focusTitle ? 'closeAddSheet' : 'taskTitleInput');
 }
@@ -715,9 +731,7 @@ function saveTask(event) {
   const task = original ? { ...original } : { id: uid(), pinnedToday: true, done: false, pomodoros: 0 };
   for (const [key, value] of Object.entries(fields)) {
     if (original && JSON.stringify(value) === JSON.stringify(initialTaskFields[key])) continue;
-    if (key === 'categories') {
-      task.categories = [...(original?.categories || []).filter(category => !Object.hasOwn(CAT_LABEL, category)), ...value];
-    } else if (key === 'recur') {
+    if (key === 'recur') {
       if (!value) delete task.recur;
       else {
         const anchorDay = original?.recur?.anchorDay;
@@ -756,23 +770,10 @@ function applyTheme(theme) {
   });
 }
 
-function categorySettingsRow(key = '', label = '') {
-  const row = document.createElement('div');
-  row.className = 'cat-settings-row';
-  row.innerHTML = '<input class="input cat-key-input" placeholder="Key" aria-label="Category key" autocapitalize="none">'
-    + '<input class="input cat-label-input" placeholder="Name" aria-label="Category name">'
-    + '<button type="button" class="bel-del" aria-label="Remove category">×</button>';
-  row.querySelector('.cat-key-input').value = key;
-  row.querySelector('.cat-label-input').value = label;
-  row.querySelector('button').addEventListener('click', () => row.remove());
-  return row;
-}
-
 function openSettings() {
   byId('ghGistId').value = state.settings.ghGistId || '';
   byId('ghToken').value = state.settings.ghToken || '';
   byId('ghStatusText').textContent = state.settings.ghToken && state.settings.ghGistId ? 'Sync configured' : 'Sync is off';
-  byId('catSettingsList').replaceChildren(...Object.entries(CAT_LABEL).map(([key, label]) => categorySettingsRow(key, label)));
   openSheet('settingsSheet', 'closeSettingsSheet');
 }
 
@@ -1153,32 +1154,13 @@ byId('saveSettingsBtn').addEventListener('click', async () => {
   byId('ghStatusText').textContent = connected ? 'Connected' : 'Connection failed · check credentials';
   if (connected) ghFetch();
 });
-byId('addCatBtn').addEventListener('click', () => {
-  const row = categorySettingsRow();
-  byId('catSettingsList').append(row);
-  row.querySelector('input').focus();
-});
-byId('saveCatsBtn').addEventListener('click', () => {
-  const categories = Object.create(null);
-  for (const row of byId('catSettingsList').children) {
-    const key = row.querySelector('.cat-key-input').value.trim().toLowerCase().replace(/[^a-z0-9_-]+/g, '_');
-    const label = row.querySelector('.cat-label-input').value.trim();
-    if (key && label && key !== '__proto__') categories[key] = label;
-  }
-  updateCategories(categories);
-  rebuildCategories();
-  render();
-  closeSheet();
-  showToast('Categories saved');
-});
-
-on('data-pulled', () => { rebuildCategories(); render(); });
+on('data-pulled', render);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) render(); });
 
 loadLocal();
 initSync();
 applyTheme(document.documentElement.dataset.theme);
-rebuildCategories();
+buildCategoryFilters();
 switchView('today');
 if (state.settings.ghToken && state.settings.ghGistId) ghFetch();
 if ('serviceWorker' in navigator) {
