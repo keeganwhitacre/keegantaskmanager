@@ -21,6 +21,33 @@
         document.documentElement.dataset.theme = t;
         document.getElementById('themeColor').content = t === 'dark' ? '#000000' : '#f2f2f7';
       } catch(e) {}
+
+      if (navigator.standalone === true) {
+        const root = document.documentElement;
+
+        // The installed iOS app must cover the screen even when WebKit's
+        // dynamic viewport reports a shorter height.
+        function fitStandaloneViewport() {
+          if (window.screen.height > 0) {
+            root.style.setProperty('--standalone-height', window.screen.height + 'px');
+            root.classList.add('ios-standalone');
+          }
+        }
+
+        fitStandaloneViewport();
+        window.addEventListener('resize', fitStandaloneViewport);
+        window.addEventListener('pageshow', fitStandaloneViewport);
+        document.addEventListener('focusout', event => {
+          const fields = 'input, textarea, [contenteditable="true"]';
+          if (!event.target.matches?.(fields)) return;
+          setTimeout(() => {
+            if (document.activeElement?.matches(fields)) return;
+            window.scrollTo(0, 0);
+            document.body.scrollTop = 0;
+            fitStandaloneViewport();
+          }, 50);
+        });
+      }
     })();
   </script>
 
@@ -126,6 +153,8 @@
       -webkit-user-select: none; user-select: none;
     }
 
+
+    .ios-standalone body { height: var(--standalone-height); }
 
     /* ── GLASS HUB NAVIGATION ── */
     .glass-nav-wrap {
