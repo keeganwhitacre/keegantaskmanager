@@ -80,15 +80,9 @@
       --warning: #ff9500;
       --success: #34c759;
       
-      /* Standard Category Colors */
-      --cat-manuscript: #af52de;
-      --cat-lab: #007aff;
-      --cat-phd: #ff9500;
-      --cat-conf: #ff3b30;
-      --cat-bel: #ff2d55;
-      --cat-personal: #34c759;
-      --cat-hobby: #5ac8fa;
-      
+      --category-work: #668dc1;
+      --category-personal: #438b81;
+
       --safe-top: env(safe-area-inset-top, 0px);
       --safe-bottom: env(safe-area-inset-bottom, 0px);
     }
@@ -115,13 +109,8 @@
       --warning: #ff9f0a;
       --success: #30d158;
 
-      --cat-manuscript: #bf5af2;
-      --cat-lab: #0a84ff;
-      --cat-phd: #ff9f0a;
-      --cat-conf: #ff453a;
-      --cat-bel: #ff375f;
-      --cat-personal: #30d158;
-      --cat-hobby: #64d2ff;
+      --category-work: #81a9de;
+      --category-personal: #67b5a9;
     }
 
     /* ── BASE RESETS & IOS FIXES ── */
@@ -261,16 +250,10 @@
       background: transparent !important; color: var(--text-3) !important;
       display: inline-flex; align-items: center; gap: 5px; padding: 0; letter-spacing: 0; font-size: 13px;
     }
-    .cat::before { content: ''; display: block; width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
-    .cat-manuscript::before { background: var(--cat-manuscript); box-shadow: 0 0 6px var(--cat-manuscript); }
-    .cat-lab::before       { background: var(--cat-lab);        box-shadow: 0 0 6px var(--cat-lab); }
-    .cat-phd::before       { background: var(--cat-phd);        box-shadow: 0 0 6px var(--cat-phd); }
-    .cat-conf::before      { background: var(--cat-conf);       box-shadow: 0 0 6px var(--cat-conf); }
-    .cat-bel::before       { background: var(--cat-bel);        box-shadow: 0 0 6px var(--cat-bel); }
-    .cat-personal::before  { background: var(--cat-personal);   box-shadow: 0 0 6px var(--cat-personal); }
-    .cat-hobby::before     { background: var(--cat-hobby);      box-shadow: 0 0 6px var(--cat-hobby); }
-    
-    
+    .cat::before, .category-choice::before { content: ''; display: inline-block; width: 6px; height: 6px; border-radius: 50%; flex-shrink: 0; }
+    [data-category="work"]::before { background: var(--category-work); }
+    [data-category="personal"]::before { background: var(--category-personal); }
+
     .due { margin-left: auto; font-family: ui-monospace, monospace; font-size: 12px; }
     .due.overdue { color: var(--danger); }
     .due.today { color: var(--warning); }
@@ -341,8 +324,6 @@
     .s-chip { padding: 8px 14px; border-radius: 12px; font-size: 14px; font-weight: 600; background: var(--bg-canvas); color: var(--text-2); border: 0.5px solid var(--border); cursor: pointer;}
     .s-chip.active { background: var(--text-1); color: var(--bg-surface); border-color: transparent;}
     
-    .cat-settings-row { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; box-sizing: border-box;}
-    .bel-del { width: 28px; height: 28px; border-radius: 50%; background: rgba(255,59,48,0.1); color: var(--danger); display: flex; align-items: center; justify-content: center; cursor: pointer; font-weight: bold; flex-shrink: 0;}
 
   </style>
   <link rel="stylesheet" href="desktop-shell.css">
@@ -427,6 +408,13 @@
         <kbd class="desktop-key desktop-only" aria-hidden="true">N</kbd>
       </form>
       <span class="quick-add-status" id="quickAddStatus" role="status"></span>
+      <section class="quick-add-batch" id="quickAddBatch" aria-label="Review pasted tasks" hidden>
+        <ul id="batchTaskList" class="batch-task-list"></ul>
+        <div class="batch-actions">
+          <button type="button" id="cancelBatchBtn" class="sheet-btn">Cancel</button>
+          <button type="button" id="confirmBatchBtn" class="sheet-btn primary"></button>
+        </div>
+      </section>
     </div>
     <div class="scroll-container" id="taskScroll">
       <div id="taskList" class="content-centerer"></div>
@@ -444,21 +432,32 @@
     </div>
     <form id="taskForm">
       <input class="input" id="taskTitleInput" type="text" placeholder="What needs doing…" aria-label="Task title" required>
+      <div class="task-category-picker">
+        <span class="sheet-label" id="taskCategoryLabel">Category</span>
+        <div class="chip-row" id="catRow" role="group" aria-labelledby="taskCategoryLabel"></div>
+      </div>
       <label class="editor-option"><input id="highPriority" type="checkbox"> High priority</label>
       <details id="taskDetails">
         <summary>Task details</summary>
         <label class="sheet-label" for="taskDueInput">Due date</label>
         <input class="input" id="taskDueInput" type="date">
-        <div class="sheet-label">Categories</div>
-        <div class="chip-row" id="catRow"></div>
         <label class="sheet-label" for="taskNoteInput">Note</label>
-        <textarea class="input" id="taskNoteInput" placeholder="Context or links…" rows="3"></textarea>
+        <textarea class="input" id="taskNoteInput" placeholder="Context…" rows="3"></textarea>
+        <label class="sheet-label" for="taskLinkInput">Link</label>
+        <input class="input" id="taskLinkInput" type="text" inputmode="url" placeholder="Web or Bear note link" autocapitalize="none" autocorrect="off" spellcheck="false">
         <label class="sheet-label" for="recurFrequency">Repeat</label>
         <select id="recurFrequency" class="input">
           <option value="">None</option><option value="daily">Daily</option><option value="weekly">Weekly</option><option value="monthly">Monthly</option>
         </select>
         <label class="editor-option" id="recurIntervalWrap" hidden>
           Every <input class="input" id="recurInterval" type="number" min="1" value="1" aria-label="Repeat interval"> <span id="recurUnitLabel"></span>
+        </label>
+        <label class="editor-option" id="recurModeWrap" hidden>
+          Repeat from
+          <select id="recurMode" class="input">
+            <option value="schedule">Scheduled date</option>
+            <option value="after">Completion date</option>
+          </select>
         </label>
       </details>
       <button type="submit" class="sheet-btn primary" id="saveTaskBtn">Add Task</button>
@@ -484,12 +483,6 @@
   <button class="sheet-btn primary" id="saveSettingsBtn">Save &amp; Test Connection</button>
 
     <p id="ghStatusText" class="connection-status" role="status"></p>
-  <div class="sheet-label" style="margin-top:32px; display:flex; justify-content:space-between; align-items:center;">
-    Categories
-    <button id="addCatBtn" style="background:none; border:none; color:var(--accent); font-weight:600; cursor:pointer; padding:0;">+ Add</button>
-  </div>
-  <div id="catSettingsList" style="display:flex; flex-direction:column; gap:8px;"></div>
-  <button id="saveCatsBtn" class="sheet-btn primary" style="margin-top:12px; padding:12px; background:var(--bg-canvas); color:var(--text-1); border:0.5px solid var(--border);">Save Categories</button>
     <button type="button" id="keyboardShortcutsBtn" class="sheet-btn">Keyboard shortcuts</button>
   
   </section>

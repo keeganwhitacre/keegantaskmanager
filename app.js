@@ -1,9 +1,11 @@
-import { KEYS, CAT_LABEL, state, uid, esc, fmtShort, showToast, on, loadLocal, saveLocal, saveSettings, updateCategories } from './state.js';
+import { KEYS, CAT_LABEL, state, uid, esc, fmtShort, showToast, on, loadLocal, saveLocal, saveSettings } from './state.js';
 import { ghFetch, ghPush, initSync, restingStatus, testGhConnection } from './sync.js';
 
 const byId = id => document.getElementById(id);
 const viewNames = { finished: 'Finished', today: 'Today', upcoming: 'Upcoming' };
 const viewOrder = Object.keys(viewNames);
+const categoryLabels = { work: 'Work', personal: 'Personal' };
+const legacyCategoryGroups = { manuscript: 'work', lab: 'work', phd: 'work', conf: 'work', bel: 'personal', hobby: 'personal' };
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 const taskList = byId('taskList');
 const taskScroll = byId('taskScroll');
@@ -11,6 +13,8 @@ const tasksView = byId('tasksView');
 const nav = document.querySelector('.glass-nav-wrap');
 const quickAdd = byId('quickAddInput');
 const quickAddSubmit = byId('quickAddSubmit');
+const batchPreview = byId('quickAddBatch');
+const linkInput = byId('taskLinkInput');
 const searchWrap = byId('searchWrap');
 const filterRow = byId('filterRow');
 const search = byId('searchInput');
@@ -22,12 +26,18 @@ const rightIcon = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m10 6 6 
 let currentView = 'today';
 let lastTaskScrollTop = 0;
 let hiddenCategories = new Set();
-try { hiddenCategories = new Set(JSON.parse(localStorage.getItem('kw_hidden_categories_v1')) || []); } catch {}
+try {
+  const saved = JSON.parse(localStorage.getItem('kw_hidden_categories_v1'));
+  if (Array.isArray(saved)) hiddenCategories = new Set(saved.filter(key => Object.hasOwn(categoryLabels, key)));
+} catch {}
 let openedSheet = null;
 let previousFocus = null;
 let editingOrder = false;
 let initialTaskFields;
 let listTransition;
+let pendingRender;
+let batchTitles = [];
+let displayedCompletion = false;
 let shortcutKeysEnabled = true;
 try { shortcutKeysEnabled = localStorage.getItem('kw_shortcuts_enabled') !== 'false'; } catch {}
 
@@ -126,28 +136,69 @@ function taskView(task, today) {
   return task.pinnedToday || (task.due && task.due <= today) ? 'today' : 'upcoming';
 }
 
-function nextDue(baseISO, { freq, interval }) {
-  const date = baseISO ? new Date(baseISO + 'T00:00:00') : new Date();
-  if (!Number.isFinite(date.getTime())) return '';
-  const count = Math.max(1, Number(interval) || 1);
+function normalizeTaskLink(value) {
+  if (!value) return '';
+  try {
+    const link = new URL(value);
+    if ((link.protocol === 'https:' || link.protocol === 'http:') && !link.username && !link.password) return link.href;
+    if (link.protocol === 'bear:' && link.hostname === 'x-callback-url' && link.pathname === '/open-note') {
+      const noteLink = new URL('bear://x-callback-url/open-note');
+      for (const key of ['id', 'title', 'header']) {
+        const parameter = link.searchParams.get(key);
+        if (parameter) noteLink.searchParams.set(key, parameter);
+      }
+      if (noteLink.searchParams.has('id') || noteLink.searchParams.has('title')) return noteLink.href;
+    }
+  } catch {}
+  return '';
+}
+
+function nextOccurrence(task, today = localISO()) {
+  const { freq, interval, mode, anchorDay } = task.recur;
+  const afterCompletion = mode === 'after' || !task.due;
+  const base = afterCompletion ? today : task.due;
+  const date = new Date(base + 'T00:00:00');
+  if (!Number.isFinite(date.getTime())) return null;
+  const count = Math.max(1, Math.floor(Number(interval) || 1));
+  const recurrence = { ...task.recur };
   if (freq === 'daily' || freq === 'weekly') {
-    date.setDate(date.getDate() + count * (freq === 'weekly' ? 7 : 1));
+    const step = count * (freq === 'weekly' ? 7 : 1);
+    const elapsed = (Date.parse(today) - Date.parse(base)) / 86400000;
+    date.setDate(date.getDate() + step * Math.max(1, Math.floor(elapsed / step) + 1));
   } else if (freq === 'monthly') {
-    const day = date.getDate();
-    date.setDate(1);
-    date.setMonth(date.getMonth() + count);
-    const last = new Date(date.getFullYear(), date.getMonth() + 1, 0).getDate();
-    date.setDate(Math.min(day, last));
+    const day = afterCompletion ? date.getDate() : anchorDay || date.getDate();
+    if (!afterCompletion) recurrence.anchorDay = day;
+    const current = new Date(today + 'T00:00:00');
+    const elapsed = (current.getFullYear() - date.getFullYear()) * 12 + current.getMonth() - date.getMonth();
+    const month = date.getMonth();
+    function setMonth(offset) {
+      date.setDate(1);
+      date.setMonth(offset);
+      const last = new Date(date.getFullYear(), date.getMonth() + 1, 0).getDate();
+      date.setDate(Math.min(day, last));
+    }
+    const steps = Math.max(1, Math.floor(elapsed / count));
+    setMonth(month + count * steps);
+    if (Number.isFinite(date.getTime()) && localISO(date) <= today) setMonth(date.getMonth() + count);
   } else {
-    return '';
+    return null;
   }
-  return Number.isFinite(date.getTime()) ? localISO(date) : '';
+  return Number.isFinite(date.getTime()) ? { due: localISO(date), recur: recurrence } : null;
+}
+
+function collapseTaskRow(wrap) {
+  if (reducedMotion.matches) return 0;
+  wrap.style.height = wrap.getBoundingClientRect().height + 'px';
+  wrap.classList.add('leaving');
+  requestAnimationFrame(() => { wrap.style.height = '0px'; });
+  return 240;
 }
 
 function persistTasks(message, undo, renderDelay = 0) {
   ghPush();
   saveLocal();
-  if (renderDelay) setTimeout(render, renderDelay);
+  clearTimeout(pendingRender);
+  if (renderDelay) pendingRender = setTimeout(render, renderDelay);
   else render();
   if (message) showToast(message, undo);
 }
@@ -156,6 +207,7 @@ function performTaskAction(id, action, renderDelay) {
   const index = state.tasks.findIndex(task => task.id === id);
   if (index === -1) return;
   const original = state.tasks[index];
+  if (action === 'finish' && original.done) return;
   const task = { ...original };
   let next = null;
   if (action === 'delete') {
@@ -165,9 +217,9 @@ function performTaskAction(id, action, renderDelay) {
       task.done = true;
       task.completedAt = new Date().toISOString();
       if (task.recur) {
-        const due = nextDue(task.due, task.recur);
-        if (due) {
-          next = { ...original, id: uid(), due, pinnedToday: false, pomodoros: 0 };
+        const occurrence = nextOccurrence(task, localISO(new Date(task.completedAt)));
+        if (occurrence) {
+          next = { ...original, ...occurrence, id: uid(), done: false, pinnedToday: false, pomodoros: 0 };
           delete next.placement;
           delete next.completedAt;
           delete next.todayOrder;
@@ -214,8 +266,28 @@ function performTaskAction(id, action, renderDelay) {
   }, renderDelay);
 }
 
-function categoryClass(key) {
-  return 'cat-' + key.replace(/[^a-z0-9_-]/g, '_');
+function taskCategory(task) {
+  const keys = task?.categories || [];
+  const groups = new Set();
+  for (const key of keys) {
+    if (Object.hasOwn(categoryLabels, key)) groups.add(key);
+    else if (Object.hasOwn(legacyCategoryGroups, key)) groups.add(legacyCategoryGroups[key]);
+    else if (typeof CAT_LABEL[key] === 'string') {
+      const label = CAT_LABEL[key].trim().toLowerCase();
+      if (Object.hasOwn(categoryLabels, label)) groups.add(label);
+    }
+  }
+  return groups.size === 1 ? [...groups][0] : '';
+}
+
+function categoryButton(key, label, className) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = className + ' category-choice';
+  button.dataset.key = key;
+  button.dataset.category = key;
+  button.textContent = label;
+  return button;
 }
 
 function makeTaskRow(task, today, tomorrow) {
@@ -225,8 +297,9 @@ function makeTaskRow(task, today, tomorrow) {
   const row = document.createElement('div');
   row.className = `task${task.priority === 'hi' ? ' hi' : ''}${task.done ? ' done' : ''}`;
 
-  const categories = (task.categories || []).map(key =>
-    `<span class="cat ${categoryClass(key)}">${esc(CAT_LABEL[key] || key)}</span>`).join('');
+  const category = taskCategory(task);
+  const categoryBadge = category
+    ? `<span class="cat" data-category="${category}">${categoryLabels[category]}</span>` : '';
   const date = new Date(task.due + 'T00:00:00');
   const dateLabel = task.due === today ? 'today' : task.due === tomorrow ? 'tomorrow'
     : Number.isFinite(date.getTime()) ? fmtShort(date) : task.due;
@@ -240,15 +313,38 @@ function makeTaskRow(task, today, tomorrow) {
     <button type="button" class="task-cb" aria-label="${task.done ? 'Restore task' : 'Finish task'}"></button>
     <div class="task-body">
       <div class="task-title"><button type="button" class="task-title-button">${esc(title)}</button></div>
-      <div class="task-meta">${due}${repeat}${categories}</div>
+      <div class="task-meta">${due}${repeat}${categoryBadge}</div>
     </div>
     <button class="task-move" type="button">Move to ${viewNames[moveAction]} <span class="desktop-only" aria-hidden="true">→</span></button>
     ${editingOrder ? '<button class="task-reorder" type="button" title="Drag or use arrow keys"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 8h12M6 12h12M6 16h12"/></svg></button>' : ''}`;
 
-  row.querySelector('.task-cb').addEventListener('click', () => performTaskAction(task.id, task.done ? 'restore' : 'finish'));
+  const url = normalizeTaskLink(task.link);
+  if (url) {
+    const link = document.createElement('a');
+    link.className = 'task-link';
+    link.href = url;
+    link.setAttribute('aria-label', 'Open link for ' + title);
+    link.title = 'Open task link';
+    if (!url.startsWith('bear:')) {
+      link.target = '_blank';
+      link.rel = 'noopener noreferrer';
+    }
+    link.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 5h6v6m0-6-8 8m6 0v5a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1h5"/></svg>';
+    row.insertBefore(link, row.querySelector('.task-move'));
+  }
+
+  row.querySelector('.task-cb').addEventListener('click', event => {
+    if (wrap.classList.contains('leaving')) return;
+    let delay = 0;
+    if (!task.done && event.detail > 0) {
+      row.classList.add('done');
+      delay = collapseTaskRow(wrap);
+    }
+    performTaskAction(task.id, task.done ? 'restore' : 'finish', delay);
+  });
   row.querySelector('.task-move').addEventListener('click', () => performTaskAction(task.id, moveAction));
   row.addEventListener('click', event => {
-    if (!event.target.closest('.task-cb, .task-move, .task-reorder')) openTaskEditor(task, event.detail === 0);
+    if (!event.target.closest('.task-cb, .task-move, .task-reorder, .task-link')) openTaskEditor(task, event.detail === 0);
   });
 
   if (editingOrder) {
@@ -288,7 +384,7 @@ function attachSwipe(wrap, row, id, left, right) {
   const threshold = 76;
 
   row.addEventListener('pointerdown', event => {
-    if (event.pointerType === 'mouse' || !event.isPrimary || committed || event.target.closest('.task-cb, .task-move')) return;
+    if (event.pointerType === 'mouse' || !event.isPrimary || committed || event.target.closest('.task-cb, .task-move, .task-link')) return;
     pointer = event.pointerId;
     startX = event.clientX;
     startY = event.clientY;
@@ -331,12 +427,7 @@ function attachSwipe(wrap, row, id, left, right) {
     if (target) {
       committed = true;
       row.style.transform = `translateX(${distance < 0 ? -100 : 100}%)`;
-      if (!reducedMotion.matches) {
-        wrap.style.height = wrap.getBoundingClientRect().height + 'px';
-        wrap.classList.add('leaving');
-        requestAnimationFrame(() => { wrap.style.height = '0px'; });
-      }
-      performTaskAction(id, target.action, reducedMotion.matches ? 0 : 240);
+      performTaskAction(id, target.action, collapseTaskRow(wrap));
     } else {
       row.style.transform = '';
       hints.forEach(hint => { if (hint) hint.style.opacity = 0; });
@@ -358,7 +449,7 @@ function attachSwipe(wrap, row, id, left, right) {
 }
 
 function updateFilters() {
-  const names = [...hiddenCategories].map(key => CAT_LABEL[key]).filter(Boolean);
+  const names = [...hiddenCategories].map(key => categoryLabels[key]).filter(Boolean);
   byId('filterSummary').hidden = currentView !== 'today' || !names.length;
   byId('filterLabel').textContent = names.length === 1 ? `${names[0]} hidden` : `${names.length} categories hidden`;
   for (const button of filterRow.children) {
@@ -373,19 +464,9 @@ function saveFilters() {
   render();
 }
 
-function rebuildCategories() {
-  const style = byId('categoryColors') || Object.assign(document.createElement('style'), { id: 'categoryColors' });
-  const palette = ['#007aff', '#34c759', '#ff9500', '#af52de', '#5ac8fa'];
-  style.textContent = Object.keys(CAT_LABEL).filter(key => !['manuscript', 'lab', 'phd', 'conf', 'bel', 'personal', 'hobby'].includes(key))
-    .map((key, index) => `.${categoryClass(key)}::before { background: ${palette[index % palette.length]}; }`).join('\n');
-  if (!style.isConnected) document.head.append(style);
-
-  filterRow.replaceChildren(...Object.entries(CAT_LABEL).map(([key, label]) => {
-    const button = document.createElement('button');
-    button.type = 'button';
-    button.className = 'chip';
-    button.dataset.key = key;
-    button.textContent = label;
+function buildCategoryFilters() {
+  filterRow.replaceChildren(...Object.entries(categoryLabels).map(([key, label]) => {
+    const button = categoryButton(key, label, 'chip');
     button.addEventListener('click', () => {
       if (hiddenCategories.has(key)) hiddenCategories.delete(key);
       else hiddenCategories.add(key);
@@ -407,15 +488,17 @@ function focusRow(row) {
 function replaceTaskList(...nodes) {
   const active = document.activeElement;
   const oldRow = active.closest('.task-wrap');
-  const index = oldRow ? taskRows().indexOf(oldRow) : -1;
+  const index = oldRow ? [...taskList.querySelectorAll('.task-wrap')].indexOf(oldRow) : -1;
+  const scrollTop = taskScroll.scrollTop;
   taskList.replaceChildren(...nodes);
+  taskScroll.scrollTop = scrollTop;
   if (!oldRow) return;
   const rows = taskRows();
   const row = rows.find(item => item.dataset.taskId === oldRow.dataset.taskId)
     || rows[Math.max(0, Math.min(index, rows.length - 1))];
-  const control = ['task-title-button', 'task-cb', 'task-move', 'task-reorder'].find(cls => active.classList.contains(cls));
+  const control = ['task-title-button', 'task-cb', 'task-move', 'task-reorder', 'task-link'].find(cls => active.classList.contains(cls));
   const replacement = control && row?.querySelector('.' + control);
-  if (replacement?.getClientRects().length) replacement.focus();
+  if (replacement?.getClientRects().length) replacement.focus({ preventScroll: true });
   else focusRow(row);
 }
 
@@ -423,10 +506,10 @@ function render() {
   const today = localISO();
   const tomorrow = calendarDate(1);
   const query = search.value.trim().toLowerCase();
-  const tasks = (currentView === 'today' ? todayTasks(today)
-    : state.tasks.filter(task => taskView(task, today) === currentView))
-    .filter(task => currentView !== 'today' || !(task.categories || []).some(key => hiddenCategories.has(key) && CAT_LABEL[key]))
-    .filter(task => !query || [task.title || task.text, task.note, ...(task.categories || []).map(key => CAT_LABEL[key])]
+  const currentTasks = currentView === 'today' ? todayTasks(today)
+    : state.tasks.filter(task => taskView(task, today) === currentView);
+  const tasks = currentTasks.filter(task => currentView !== 'today' || !hiddenCategories.has(taskCategory(task)))
+    .filter(task => !query || [task.title || task.text, task.note, task.link, categoryLabels[taskCategory(task)], ...(task.categories || []).map(key => CAT_LABEL[key])]
       .join(' ').toLowerCase().includes(query));
   if (currentView === 'finished') {
     tasks.sort((a, b) => (b.completedAt || '').localeCompare(a.completedAt || ''));
@@ -437,6 +520,8 @@ function render() {
   byId('desktopTaskCount').textContent = tasks.length + (tasks.length === 1 ? ' task' : ' tasks');
   byId('reorderBtn').hidden = currentView !== 'today' || (tasks.length < 2 && !editingOrder);
   updateFilters();
+  const wasCompleted = displayedCompletion;
+  displayedCompletion = false;
   if (!tasks.length) {
     const empty = document.createElement('div');
     empty.className = 'task-empty';
@@ -445,6 +530,18 @@ function render() {
       upcoming: 'Nothing set aside yet.', finished: 'Finished tasks will show up here.',
     }[currentView];
     if (!query && currentView === 'today') {
+      const count = currentTasks.length === 0 ? state.tasks.filter(task =>
+        task.done && task.completedAt && localISO(new Date(task.completedAt)) === today).length : 0;
+      if (count) {
+        displayedCompletion = true;
+        empty.classList.add('today-complete');
+        const status = document.createElement('p');
+        status.setAttribute('role', 'status');
+        const title = document.createElement('strong');
+        title.textContent = 'Done for today';
+        status.append(title, document.createTextNode(' · ' + count + ' finished'));
+        empty.replaceChildren(status);
+      }
       const button = document.createElement('button');
       button.type = 'button';
       button.className = 'text-button';
@@ -453,6 +550,10 @@ function render() {
       empty.append(document.createElement('br'), button);
     }
     replaceTaskList(empty);
+    if (displayedCompletion && !wasCompleted && !reducedMotion.matches) {
+      empty.animate([{ opacity: 0, transform: 'translateY(4px)' }, { opacity: 1, transform: 'none' }],
+        { duration: 200, easing: 'ease-out' });
+    }
     return;
   }
 
@@ -490,6 +591,7 @@ function switchView(view) {
   listTransition?.cancel();
   if (document.activeElement.closest('.task-wrap')) byId('viewTitle').focus({ preventScroll: true });
   currentView = view;
+  if (view !== 'today') closeBatchPreview();
   setReorderMode(false);
   tasksView.dataset.view = view;
   byId('viewTitle').textContent = viewNames[view];
@@ -556,6 +658,9 @@ function closeSheet() {
 function updateRepeatField() {
   const freq = byId('recurFrequency').value;
   byId('recurIntervalWrap').hidden = !freq;
+  byId('recurModeWrap').hidden = !freq;
+  byId('recurInterval').disabled = !freq;
+  byId('recurMode').disabled = !freq;
   byId('recurUnitLabel').textContent = { daily: 'day(s)', weekly: 'week(s)', monthly: 'month(s)' }[freq] || '';
 }
 
@@ -570,25 +675,28 @@ function openTaskEditor(task, focusTitle = false) {
   titleInput.value = task ? task.title || task.text || '' : quickAdd.value;
   byId('taskDueInput').value = task?.due || '';
   byId('taskNoteInput').value = task?.note || '';
+  linkInput.value = task?.link || '';
+  linkInput.setCustomValidity('');
   byId('highPriority').checked = task?.priority === 'hi';
   byId('recurFrequency').value = task?.recur?.freq || '';
   byId('recurInterval').value = task?.recur?.interval || 1;
-  byId('taskDetails').open = Boolean(task?.due || task?.note || task?.categories?.length || task?.recur);
+  byId('recurMode').value = task?.recur?.mode || 'schedule';
+  byId('taskDetails').open = Boolean(task?.due || task?.note || task?.link || task?.recur);
   updateRepeatField();
-  byId('catRow').replaceChildren(...Object.entries(CAT_LABEL).map(([key, label]) => {
-    const chip = document.createElement('button');
-    chip.type = 'button';
-    chip.className = 's-chip';
-    chip.textContent = label;
-    chip.dataset.key = key;
-    const setSelected = active => {
-      chip.classList.toggle('active', active);
-      chip.setAttribute('aria-pressed', active);
-    };
-    setSelected(task?.categories?.includes(key) || false);
-    chip.addEventListener('click', () => setSelected(!chip.classList.contains('active')));
-    return chip;
+  const categoryRow = byId('catRow');
+  function selectCategory(selected) {
+    for (const button of categoryRow.children) {
+      const active = button.dataset.key === selected;
+      button.classList.toggle('active', active);
+      button.setAttribute('aria-pressed', active);
+    }
+  }
+  categoryRow.replaceChildren(...Object.entries(categoryLabels).map(([key, label]) => {
+    const button = categoryButton(key, label, 's-chip');
+    button.addEventListener('click', () => selectCategory(button.classList.contains('active') ? '' : key));
+    return button;
   }));
+  selectCategory(taskCategory(task));
   initialTaskFields = readTaskFields();
   openSheet('addSheet', task && !focusTitle ? 'closeAddSheet' : 'taskTitleInput');
 }
@@ -598,10 +706,11 @@ function readTaskFields() {
   return {
     title: titleInput.value.trim(),
     note: byId('taskNoteInput').value.trim(),
+    link: linkInput.value.trim(),
     due: byId('taskDueInput').value,
     priority: byId('highPriority').checked ? 'hi' : 'md',
     categories: [...byId('catRow').querySelectorAll('.active')].map(chip => chip.dataset.key),
-    recur: freq ? { freq, interval: Number(byId('recurInterval').value) || 1 } : null,
+    recur: freq ? { freq, interval: Number(byId('recurInterval').value) || 1, mode: byId('recurMode').value } : null,
   };
 }
 
@@ -609,19 +718,36 @@ function saveTask(event) {
   event.preventDefault();
   const fields = readTaskFields();
   if (!fields.title) return;
+  const url = normalizeTaskLink(fields.link);
+  if (fields.link && !url) {
+    byId('taskDetails').open = true;
+    linkInput.setCustomValidity('Enter a web link or a Bear note link.');
+    linkInput.reportValidity();
+    return;
+  }
   const index = state.tasks.findIndex(task => task.id === state.editingId);
   const original = state.tasks[index];
   if (state.editingId !== null && !original) { closeSheet(); render(); return; }
   const task = original ? { ...original } : { id: uid(), pinnedToday: true, done: false, pomodoros: 0 };
   for (const [key, value] of Object.entries(fields)) {
     if (original && JSON.stringify(value) === JSON.stringify(initialTaskFields[key])) continue;
-    if (key === 'categories') {
-      task.categories = [...(original?.categories || []).filter(category => !Object.hasOwn(CAT_LABEL, category)), ...value];
-    } else if (key === 'recur' && !value) {
-      delete task.recur;
+    if (key === 'recur') {
+      if (!value) delete task.recur;
+      else {
+        const anchorDay = original?.recur?.anchorDay;
+        task.recur = value.freq === 'monthly' && value.mode === 'schedule' && anchorDay
+          ? { ...value, anchorDay } : value;
+      }
+    } else if (key === 'link') {
+      if (url) task.link = url;
+      else delete task.link;
     } else {
       task[key] = value;
     }
+  }
+  if (task.recur?.anchorDay && fields.due !== initialTaskFields.due) {
+    task.recur = { ...task.recur };
+    delete task.recur.anchorDay;
   }
   if (original) state.tasks[index] = task;
   else {
@@ -644,23 +770,10 @@ function applyTheme(theme) {
   });
 }
 
-function categorySettingsRow(key = '', label = '') {
-  const row = document.createElement('div');
-  row.className = 'cat-settings-row';
-  row.innerHTML = '<input class="input cat-key-input" placeholder="Key" aria-label="Category key" autocapitalize="none">'
-    + '<input class="input cat-label-input" placeholder="Name" aria-label="Category name">'
-    + '<button type="button" class="bel-del" aria-label="Remove category">×</button>';
-  row.querySelector('.cat-key-input').value = key;
-  row.querySelector('.cat-label-input').value = label;
-  row.querySelector('button').addEventListener('click', () => row.remove());
-  return row;
-}
-
 function openSettings() {
   byId('ghGistId').value = state.settings.ghGistId || '';
   byId('ghToken').value = state.settings.ghToken || '';
   byId('ghStatusText').textContent = state.settings.ghToken && state.settings.ghGistId ? 'Sync configured' : 'Sync is off';
-  byId('catSettingsList').replaceChildren(...Object.entries(CAT_LABEL).map(([key, label]) => categorySettingsRow(key, label)));
   openSheet('settingsSheet', 'closeSettingsSheet');
 }
 
@@ -855,6 +968,7 @@ for (const [group, entries] of shortcutGroups) {
 
 function handleEscape(target) {
   if (openedSheet) closeSheet();
+  else if (!batchPreview.hidden) { closeBatchPreview(); byId('quickAddFullBtn').focus(); }
   else if (searchWrap.classList.contains('open')) {
     setSearchOpen(false);
     focusRow(taskRows()[0]);
@@ -910,6 +1024,52 @@ document.addEventListener('keydown', event => {
   if (!event.repeat || ['ArrowUp', 'ArrowDown', 'j', 'k', 'shift+ArrowUp', 'shift+ArrowDown'].includes(binding)) action();
 });
 
+function newQuickTask(title) {
+  return { id: uid(), title, pinnedToday: true, done: false, priority: 'md', categories: [] };
+}
+
+function closeBatchPreview() {
+  batchPreview.hidden = true;
+  batchTitles = [];
+}
+
+quickAdd.addEventListener('paste', event => {
+  const text = event.clipboardData?.getData('text/plain') || '';
+  const titles = text.split(/\r\n|\n|\r/).map(line => line.trim()
+    .replace(/^(?:[-*•‣▪–]|\d+[.)])\s+(?:\[[ xX]\]\s+)?/, '')
+    .replace(/^\[[ xX]\]\s+/, '').trim()).filter(Boolean);
+  if (titles.length < 2) return;
+  event.preventDefault();
+  batchTitles = titles;
+  byId('batchTaskList').replaceChildren(...titles.map(title => {
+    const item = document.createElement('li');
+    item.textContent = title;
+    return item;
+  }));
+  byId('confirmBatchBtn').textContent = 'Add ' + titles.length + ' tasks';
+  batchPreview.hidden = false;
+  byId('confirmBatchBtn').focus({ preventScroll: true });
+});
+
+byId('cancelBatchBtn').addEventListener('click', () => {
+  closeBatchPreview();
+  byId('quickAddFullBtn').focus();
+});
+byId('confirmBatchBtn').addEventListener('click', () => {
+  if (!batchTitles.length) return;
+  const batch = batchTitles.map(newQuickTask);
+  state.tasks = [...batch, ...state.tasks];
+  closeBatchPreview();
+  byId('quickAddFullBtn').focus();
+  persistTasks('Added ' + batch.length + ' tasks', () => {
+    const added = new Map(batch.map(task => [task.id, task]));
+    state.tasks = state.tasks.filter(task => !added.has(task.id)
+      || JSON.stringify(task) !== JSON.stringify(added.get(task.id)));
+    persistTasks('Undone');
+  });
+});
+linkInput.addEventListener('input', () => linkInput.setCustomValidity(''));
+
 function clearQuickAdd() {
   quickAdd.value = '';
   quickAddSubmit.hidden = true;
@@ -923,7 +1083,7 @@ byId('quickAddForm').addEventListener('submit', event => {
   event.preventDefault();
   const title = quickAdd.value.trim();
   if (!title) return;
-  const task = { id: uid(), title, pinnedToday: true, done: false, priority: 'md', categories: [] };
+  const task = newQuickTask(title);
   state.tasks.unshift(task);
   clearQuickAdd();
   const touch = !matchMedia('(pointer: fine)').matches;
@@ -941,7 +1101,7 @@ byId('quickAddForm').addEventListener('submit', event => {
     showToast('Added to Today');
   }
 });
-byId('quickAddFullBtn').addEventListener('click', () => openTaskEditor());
+byId('quickAddFullBtn').addEventListener('click', () => { closeBatchPreview(); openTaskEditor(); });
 byId('taskForm').addEventListener('submit', saveTask);
 byId('deleteTaskBtn').addEventListener('click', () => { closeSheet(); performTaskAction(state.editingId, 'delete'); });
 byId('mobileMoveBtn').addEventListener('click', () => {
@@ -994,32 +1154,13 @@ byId('saveSettingsBtn').addEventListener('click', async () => {
   byId('ghStatusText').textContent = connected ? 'Connected' : 'Connection failed · check credentials';
   if (connected) ghFetch();
 });
-byId('addCatBtn').addEventListener('click', () => {
-  const row = categorySettingsRow();
-  byId('catSettingsList').append(row);
-  row.querySelector('input').focus();
-});
-byId('saveCatsBtn').addEventListener('click', () => {
-  const categories = Object.create(null);
-  for (const row of byId('catSettingsList').children) {
-    const key = row.querySelector('.cat-key-input').value.trim().toLowerCase().replace(/[^a-z0-9_-]+/g, '_');
-    const label = row.querySelector('.cat-label-input').value.trim();
-    if (key && label && key !== '__proto__') categories[key] = label;
-  }
-  updateCategories(categories);
-  rebuildCategories();
-  render();
-  closeSheet();
-  showToast('Categories saved');
-});
-
-on('data-pulled', () => { rebuildCategories(); render(); });
+on('data-pulled', render);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) render(); });
 
 loadLocal();
 initSync();
 applyTheme(document.documentElement.dataset.theme);
-rebuildCategories();
+buildCategoryFilters();
 switchView('today');
 if (state.settings.ghToken && state.settings.ghGistId) ghFetch();
 if ('serviceWorker' in navigator) {
