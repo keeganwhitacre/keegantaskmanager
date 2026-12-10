@@ -153,6 +153,16 @@
 .quick-add-submit svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; }
 .quick-add-submit:not([hidden]) + .desktop-key { display: none; }
 .quick-add-status { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.quick-add-preview {
+  position: absolute; inset: auto 8px calc(100% + 8px); z-index: 1;
+  display: grid; gap: 2px; padding: 8px 13px; border-radius: 13px;
+  color: var(--text-1); background: var(--bg-surface); border: .5px solid var(--border);
+  box-shadow: 0 4px 13px rgba(0,0,0,.08); pointer-events: none;
+}
+.quick-add-preview strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
+.quick-add-preview span { color: var(--text-2); font-size: 12px; }
+#quickAddWrap:has(#destinationPicker:not([inert]), #quickAddBatch:not([hidden])) .quick-add-preview { display: none; }
+
 .quick-add-batch {
   position: absolute;
   bottom: calc(100% + 8px);
@@ -468,7 +478,7 @@
     color: var(--accent);
   }
   #quickAddWrap .quick-add-input { font-size: 14px; }
-  .quick-add-batch { top: calc(100% + 8px); bottom: auto; }
+  .quick-add-batch, .quick-add-preview { top: calc(100% + 8px); bottom: auto; }
 
   #taskScroll, #tasksView:not([data-view="today"]) #taskScroll { padding: 0 var(--workspace-inset) 40px; }
   #taskList { max-width: var(--workspace-content); margin: 0; }
@@ -632,6 +642,8 @@
     transition: transform .18s cubic-bezier(.2,.8,.3,1), background-color .15s ease;
   }
   .quick-action:active svg { transform: scale(.88); }
+  .quick-action.gesture-target { color: var(--accent); }
+  .quick-action.gesture-target svg { transform: scale(1.09); background: var(--accent-faded); }
   .quick-action:is([aria-expanded="true"], [aria-pressed="true"]) { color: var(--accent); }
   .quick-action:is([aria-expanded="true"], [aria-pressed="true"]) svg { background: var(--accent-faded); }
   #quickActions #filterRow { margin: 8px 4px 0; padding: 8px 0 0; border-top: .5px solid var(--border-md); }
