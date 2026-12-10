@@ -14,6 +14,8 @@ const nav = document.querySelector('.glass-nav-wrap');
 const mobileLayout = matchMedia('(max-width: 767px)');
 const quickActions = byId('quickActions');
 const quickActionsBtn = byId('quickActionsBtn');
+const composer = byId('quickAddWrap');
+const morphSurface = byId('quickControlMorph');
 const quickAddDestinations = ['Today', 'Tomorrow', 'Someday'];
 const destinationButton = byId('quickAddDestination');
 const destinationPicker = byId('destinationPicker');
@@ -628,7 +630,7 @@ function setReorderMode(active) {
 
 function switchView(view, swipeOffset = 0) {
   const direction = Math.sign(viewOrder.indexOf(view) - viewOrder.indexOf(currentView));
-  setQuickActions(false);
+  setQuickActions(false, false);
   setDestinationPicker(false);
   setReach(false);
   listTransition?.cancel();
@@ -641,7 +643,8 @@ function switchView(view, swipeOffset = 0) {
   taskScroll.scrollTop = 0;
   lastTaskScrollTop = 0;
   nav.classList.remove('nav-scrolled-away');
-  byId('quickAddWrap').hidden = view !== 'today';
+  composer.hidden = view !== 'today';
+  queueComposerViewport();
   byId('filterBtn').hidden = view !== 'today';
   filterRow.hidden = true;
   byId('filterBtn').setAttribute('aria-expanded', 'false');
@@ -684,7 +687,7 @@ function saveSchedule(date) {
 }
 
 function openSheet(id, focusId) {
-  setQuickActions(false);
+  setQuickActions(false, false);
   setDestinationPicker(false);
   previousFocus = document.activeElement;
   openedSheet = byId(id);
@@ -1005,13 +1008,55 @@ for (const [id, label] of [
 const mobileFilter = actionItems.querySelector('[data-action="filterBtn"]');
 const filterHome = filterRow.parentElement;
 
-function setQuickActions(open) {
+let controlMorph;
+
+function quickSurfaceFrame(element) {
+  const { top, left, width, height } = element.getBoundingClientRect();
+  const { borderRadius, borderTopWidth, borderColor, backgroundColor, boxShadow } = getComputedStyle(element);
+  return {
+    top: top + 'px', left: left + 'px', width: width + 'px', height: height + 'px',
+    borderRadius, borderWidth: borderTopWidth, borderColor, backgroundColor, boxShadow,
+  };
+}
+
+function stopControlMorph() {
+  if (!controlMorph) return;
+  controlMorph.cancel();
+  controlMorph = null;
+  morphSurface.hidden = true;
+  document.body.classList.remove('quick-controls-morphing');
+}
+
+function startControlMorph(from, to) {
+  morphSurface.hidden = false;
+  document.body.classList.add('quick-controls-morphing');
+  const animation = morphSurface.animate([from, to], {
+    duration: 245, easing: 'cubic-bezier(.22,.76,.26,1)', fill: 'both',
+  });
+  controlMorph = animation;
+  animation.onfinish = () => { if (controlMorph === animation) stopControlMorph(); };
+}
+
+function setQuickActions(open, animate = true) {
   if (open && (!mobileLayout.matches || openedSheet)) return;
+  const changed = open === quickActions.inert;
+  const morph = changed && animate && mobileLayout.matches && currentView === 'today'
+    && !reducedMotion.matches && document.activeElement !== quickAdd
+    && !tasksView.classList.contains('quick-add-keyboard') && getComputedStyle(nav).transform === 'none';
+  const from = morph ? quickSurfaceFrame(controlMorph ? morphSurface : open ? composer : quickActions) : null;
+  if (changed || !animate) stopControlMorph();
   quickActions.inert = !open;
+  composer.inert = open;
   nav.classList.toggle('quick-actions-open', open);
-  if (open) setDestinationPicker(false);
+  if (open) {
+    nav.classList.remove('nav-scrolled-away');
+    setDestinationPicker(false);
+  }
   quickActionsBtn.setAttribute('aria-expanded', open);
   for (const action of actionItems.children) action.hidden = byId(action.dataset.action).hidden;
+
+  // Measure the outgoing drawer before collapsing an expanded category row.
+  if (morph) startControlMorph(from, quickSurfaceFrame(open ? quickActions : composer));
   if (open) byId('closeQuickActions').focus({ preventScroll: true });
   else if (filterRow.parentElement === quickActions) {
     filterRow.hidden = true;
@@ -1020,7 +1065,7 @@ function setQuickActions(open) {
 }
 
 function updateMobileLayout() {
-  setQuickActions(false);
+  setQuickActions(false, false);
   setDestinationPicker(false);
   setReach(false);
   filterRow.hidden = true;
@@ -1467,7 +1512,51 @@ destinationButton.addEventListener('click', event => {
 document.addEventListener('pointerdown', event => {
   if (!destinationPicker.inert && !event.target.closest('.quick-destination')) setDestinationPicker(false);
 });
-quickAdd.addEventListener('focus', () => { setReach(false); setQuickActions(false); });
+const visualViewport = window.visualViewport;
+const touchScreen = matchMedia('(pointer: coarse)');
+let restingViewportHeight = visualViewport?.height ?? window.innerHeight;
+let layoutWidth = document.documentElement.clientWidth;
+let composerViewportFrame = 0;
+
+function updateComposerViewport() {
+  composerViewportFrame = 0;
+  const viewportHeight = visualViewport?.height ?? window.innerHeight;
+  const { clientHeight, clientWidth } = document.documentElement;
+  const focused = document.activeElement === quickAdd && mobileLayout.matches && touchScreen.matches;
+  if (clientWidth !== layoutWidth) {
+    layoutWidth = clientWidth;
+    restingViewportHeight = viewportHeight;
+  } else if (!focused) restingViewportHeight = Math.max(restingViewportHeight, viewportHeight);
+
+  const visibleBottom = viewportHeight + (visualViewport?.offsetTop ?? 0);
+  const keyboard = focused && (visualViewport?.scale ?? 1) < 1.05
+    && Math.max(clientHeight - visibleBottom, restingViewportHeight - viewportHeight) > 105;
+  // Measure the fixed positioning boundary independently of the standalone body's height.
+  const fixedBottom = keyboard
+    ? composer.getBoundingClientRect().bottom + parseFloat(getComputedStyle(composer).bottom)
+    : clientHeight;
+  tasksView.classList.toggle('quick-add-keyboard', keyboard);
+  if (keyboard) tasksView.style.setProperty('--quick-add-keyboard-inset', Math.max(0, fixedBottom - visibleBottom) + 'px');
+  else tasksView.style.removeProperty('--quick-add-keyboard-inset');
+}
+
+function queueComposerViewport() {
+  if (!composerViewportFrame) composerViewportFrame = requestAnimationFrame(updateComposerViewport);
+}
+
+quickAdd.addEventListener('focus', () => {
+  setReach(false);
+  setQuickActions(false, false);
+  queueComposerViewport();
+});
+quickAdd.addEventListener('blur', queueComposerViewport);
+visualViewport?.addEventListener('resize', queueComposerViewport, { passive: true });
+visualViewport?.addEventListener('scroll', queueComposerViewport, { passive: true });
+window.addEventListener('resize', () => {
+  stopControlMorph();
+  queueComposerViewport();
+}, { passive: true });
+reducedMotion.addEventListener('change', stopControlMorph);
 updateMobileLayout();
 mobileLayout.addEventListener('change', updateMobileLayout);
 
