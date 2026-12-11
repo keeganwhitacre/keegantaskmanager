@@ -8,8 +8,6 @@
   --board-hover: #ebeffa;
   --board-focus: #e3ebfa;
   --board-focus-border: #b6c8e7;
-  --board-drop: #386ab8;
-  --board-drop-fill: #e9f0ff;
   --board-amber: #80601b;
   --board-muted: #666576;
   --board-gap: clamp(14px, 2.1vw, 36px);
@@ -23,8 +21,6 @@
   --board-hover: #242c3c;
   --board-focus: #2a3d59;
   --board-focus-border: #4c678b;
-  --board-drop: #9bbdff;
-  --board-drop-fill: #253248;
   --board-amber: #e9c479;
   --board-muted: #acabba;
 }
@@ -234,35 +230,67 @@
   background: transparent; color: var(--text-1); cursor: pointer;
 }
 .workspace-task-action svg, .workspace-select svg, .workspace-mark svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
-.workspace-task-action.finish { color: #306b49; background: #e0f2e8; }
-.workspace-task-action.schedule, .workspace-select[aria-pressed="true"] { color: var(--accent); background: var(--accent-faded); }
-[data-theme="dark"] .workspace-task-action.finish { color: #acdaba; background: #263b33; }
+.workspace-task-action.finish { color: var(--destination-ink); background: var(--destination-fill); }
+.workspace-task-action.schedule { color: var(--destination-ink); background: var(--destination-fill); }
+.workspace-select[aria-pressed="true"] { color: var(--accent); background: var(--accent-faded); }
+
 .workspace-task-action:hover, .workspace-select:hover { border-color: currentColor; }
 .workspace-select { display: none; }
 .is-selected .workspace-select { display: grid; }
 .workspace-empty { color: var(--board-muted); font-size: 13px; margin: 9px 0; }
-.workspace-column[data-column="finished"] { --board-drop: #498569; --board-drop-fill: #e3f3e9; }
-[data-theme="dark"] .workspace-column[data-column="finished"] { --board-drop: #79ba96; --board-drop-fill: #223a30; }
-.workspace-column.is-drop-target::after, .workspace-dragging .workspace-column::after {
-  content: ''; position: absolute; inset: -8px 5px 8px; border: 1px dashed var(--board-stroke);
-  border-radius: 19px; pointer-events: none;
+.workspace-dragging .workspace-column {
+  border-radius: 20px;
+  transition: background-color .16s ease-out, box-shadow .16s ease-out;
 }
-.workspace-column.is-drop-target::after { border: 2px solid var(--board-drop); box-shadow: inset 0 0 30px var(--board-drop-fill); }
+.workspace-dragging .workspace-column::after {
+  content: ''; position: absolute; inset: 1px 3px 5px; border: 1px dashed var(--board-stroke);
+  border-radius: 20px; pointer-events: none;
+}
+.workspace-dragging .workspace-column[data-drop-active] {
+  background: linear-gradient(150deg,
+    color-mix(in srgb, var(--destination-glow) 52%, var(--board-bg)),
+    color-mix(in srgb, var(--destination-fill) 77%, var(--board-bg)));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--destination-ink) 23%, transparent);
+}
+.workspace-dragging .workspace-column[data-drop-active]::after { border-color: transparent; }
+.workspace-column[data-drop-active] h2 { color: var(--destination-ink); }
+.workspace-drop-prompt { display: none; }
+.workspace-column[data-drop-active]:not([data-column="upcoming"]) .workspace-drop-prompt {
+  position: absolute; inset: 28% 8px auto; z-index: 4;
+  display: grid; justify-items: center; gap: 10px; text-align: center;
+  color: var(--destination-ink); pointer-events: none; font-size: 14px;
+}
+.workspace-column[data-drop-active]:not([data-column="upcoming"]) .workspace-list { opacity: .28; }
+.workspace-drop-prompt span {
+  display: grid; place-items: center; width: 54px; height: 54px; border-radius: 50%;
+  background: color-mix(in srgb, var(--destination-glow) 62%, var(--destination-fill));
+}
+.workspace-drop-prompt svg { width: 29px; height: 29px; fill: none; stroke: currentColor; stroke-width: 1.85; stroke-linecap: round; stroke-linejoin: round; }
+.workspace-column[data-drop-active] header[data-drop-message] p { display: none; }
+.workspace-column[data-drop-active] header[data-drop-message]::after {
+  content: attr(data-drop-message); color: var(--destination-ink); font-size: 13px;
+}
 .workspace-group.is-drop-target, .workspace-drop-dates .is-drop-target {
-  outline: 2px solid var(--board-drop); background: var(--board-drop-fill);
+  outline: 2px solid color-mix(in srgb, var(--destination-ink) 45%, transparent);
+  background: color-mix(in srgb, var(--destination-glow) 50%, var(--destination-fill));
 }
-.workspace-group.is-drop-target h3 { color: var(--board-drop); }
 .workspace-drop-dates {
-  position: absolute; inset: auto 0 7px var(--board-gap); z-index: 10;
-  display: flex; flex-wrap: wrap; gap: 6px; padding: 8px;
-  border: 1px solid var(--board-stroke); border-radius: 16px; background: var(--board-glass);
-  box-shadow: 0 7px 22px -14px #0007; backdrop-filter: blur(16px);
+  position: relative; z-index: 3; flex: none;
+  display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 6px;
+  margin: 2px 0 14px;
 }
 .workspace-drop-dates span {
-  flex: 1 1 auto; padding: 7px 9px; text-align: center; border-radius: 10px; color: var(--text-1);
-  font-size: 12px; font-weight: 650; background: var(--bg-surface);
+  padding: 10px 3px; text-align: center; border-radius: 13px; color: var(--destination-ink);
+  font-size: 12px; font-weight: 680; background: color-mix(in srgb, var(--destination-fill) 75%, var(--bg-surface));
+  border: 1px solid color-mix(in srgb, var(--destination-ink) 16%, transparent);
+  box-shadow: inset 0 1px 0 var(--destination-glass-sheen);
 }
-.workspace-group .is-drag-source .task { opacity: .32; }
+.workspace-group .is-drag-source > .task { visibility: hidden; }
+.workspace-group .task-wrap.is-drag-source .workspace-row-actions { visibility: hidden; }
+.workspace-group .is-drag-source::before {
+  content: ''; position: absolute; inset: 4px; border-radius: 13px;
+  border: 1px dashed var(--board-focus-border); background: var(--board-hover); pointer-events: none;
+}
 .workspace-ghost {
   position: fixed;
   z-index: 147;
@@ -306,6 +334,15 @@
   cursor: pointer;
 }
 .workspace-mark:is(:hover,:focus-visible,.is-marked,[aria-expanded="true"]) { color: var(--accent); background: var(--board-hover); border-color: var(--accent); }
+.workspace-mark.action-pill {
+  border-radius: 100px;
+  color: var(--destination-ink);
+  background: linear-gradient(150deg, color-mix(in srgb, var(--destination-glow) var(--action-glow, 26%), var(--destination-fill)), var(--destination-fill));
+}
+.workspace-mark.action-pill:is(:hover,:focus-visible,.is-marked) {
+  --action-glow: 55%;
+  border-color: var(--destination-ink);
+}
 .workspace-mark[data-direction="north"] { grid-area: 1 / 2; }
 .workspace-mark[data-direction="west"] { grid-area: 2 / 1; }
 .workspace-mark[data-direction="east"] { grid-area: 2 / 3; }
@@ -354,9 +391,7 @@
 .workspace-inline .schedule-options .sheet-btn { flex: 1 0 64px; width: auto; }
 .workspace-inline .sheet-btn { padding: 8px 4px; min-height: 36px; font-size: 13px; }
 .workspace-inline #scheduleRuler { height: 68px; }
-.workspace-inline #scheduleCalendar { margin-top: 1px; }
-.workspace-inline #scheduleForm { display: grid; gap: 5px; grid-template-columns: repeat(2,minmax(0,1fr)); }
-.workspace-inline #scheduleCalendar { grid-column: 1 / -1; }
+
 .desktop-workspace .sheet:not(.workspace-inline) {
   width: min(480px, 100%);
   left: auto;
@@ -373,7 +408,7 @@
   align-self: center;
   width: min(570px, calc(100% - 2 * var(--board-inset)));
   transition: width .22s cubic-bezier(.2,.8,.25,1);
-  margin: 12px 0 21px;
+  margin: 12px calc((min(100vw, var(--board-max)) - 2 * var(--board-inset)) / 15) 21px 0;
   min-height: 54px;
   border: 1px solid var(--board-stroke);
   border-radius: 100px;
@@ -381,30 +416,41 @@
   box-shadow: 0 11px 30px -19px #0005;
   backdrop-filter: blur(18px);
 }
+.desktop-workspace #tasksView:has(.workspace-completed-collapsed) #quickAddWrap {
+  margin-right: calc((min(100vw, var(--board-max)) - 2 * var(--board-inset)) * .16);
+}
 .desktop-workspace #quickAddWrap .quick-add-input { font-size: 16px; min-width: 0; }
 .desktop-workspace #quickAddWrap.workspace-capturing { width: min(710px, calc(100% - 2 * var(--board-inset))); }
-.desktop-workspace .workspace-capture-controls {
-  display: flex; gap: 5px; max-width: 0; flex: none; overflow: hidden; opacity: 0;
-  transition: max-width .22s cubic-bezier(.2,.8,.25,1), opacity .16s ease;
+.desktop-workspace .workspace-capture-controls { display: flex; gap: 6px; flex: none; align-items: center; }
+.workspace-capture-picker { position: relative; }
+.desktop-workspace #quickAddWrap:not(.workspace-capturing) .workspace-capture-picker + .workspace-capture-picker { display: none; }
+.workspace-capture-trigger, .workspace-capture-menu .action-pill {
+  padding: 7px 11px; min-height: 32px; white-space: nowrap; font: 650 12px/1.2 system-ui, sans-serif; cursor: pointer;
 }
-.desktop-workspace .workspace-capturing .workspace-capture-controls { max-width: 227px; opacity: 1; overflow: visible; }
-.workspace-capture-controls select {
-  min-width: 84px; max-width: 110px; padding: 5px; border: 1px solid var(--board-stroke); border-radius: 100px;
-  background: var(--board-glass); color: var(--text-1); font: 650 12px/1.3 system-ui, sans-serif; cursor: pointer;
+.workspace-capture-trigger::after { content: '⌄'; margin-left: 5px; }
+.workspace-capture-trigger[data-category]::before, .workspace-capture-menu [data-category]::before {
+  content: ''; display: inline-block; width: 6px; height: 6px; margin-right: 5px; border-radius: 50%;
 }
+.workspace-capture-menu {
+  position: absolute; z-index: 5; bottom: calc(100% + 9px); right: 0;
+  display: grid; gap: 4px; min-width: 118px; padding: 5px; border: 1px solid var(--board-stroke);
+  border-radius: 18px; background: var(--destination-glass); backdrop-filter: blur(16px);
+  box-shadow: 0 9px 24px -12px #0006;
+}
+.workspace-capture-menu .action-pill:is(:focus-visible,[aria-pressed="true"]) { --action-glow: 66%; }
 @media (prefers-reduced-motion: no-preference) {
   .workspace-group .task-wrap > .task::before,
   .workspace-row-actions { transition: opacity .13s ease, background-color .13s ease, border-color .13s ease; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .desktop-workspace #searchWrap, .desktop-workspace #quickAddWrap,
+  .workspace-dragging .workspace-column, .desktop-workspace #searchWrap, .desktop-workspace #quickAddWrap,
   .desktop-workspace .workspace-capture-controls { transition: none; }
 }
 .desktop-workspace .desktop-key { display: inline-block; border-radius: 6px; padding: 2px 6px; background: var(--board-bg); color: var(--board-muted); font: 11px system-ui, sans-serif; }
 .desktop-workspace.shortcuts-disabled .desktop-key { display: none; }
 .desktop-workspace #shortcutList > :not(.workspace-shortcuts) { display: none; }
 .desktop-workspace .workspace-shortcuts { display: block; }
-.desktop-workspace :is(#searchWrap,#quickAddWrap):focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
+.desktop-workspace :is(#searchWrap,#quickAddWrap):focus-within { outline: 1px solid var(--board-focus-border); outline-offset: 2px; }
 
 @media (max-width: 1120px) {
   .workspace-column:not([data-column="today"]) .workspace-row-actions {
@@ -423,4 +469,20 @@
   .workspace-group .task { gap: 6px; padding-inline: 7px; }
   .workspace-row-actions { gap: 2px; }
   .workspace-task-action, .workspace-select { width: 26px; height: 26px; }
+}
+
+@media (min-width: 1200px) {
+  .desktop-workspace #workspaceActions, .desktop-workspace #searchWrap { min-height: 45px; }
+  .desktop-workspace #workspaceActions, .desktop-workspace #searchWrap:not(:focus-within):has(input:placeholder-shown) { width: 45px; }
+  .desktop-workspace .desktop-search-icon, #workspaceActions svg { width: 17px; height: 17px; }
+  .workspace-column[data-column="today"] h2 { font-size: clamp(44px, 3.15vw, 49px); }
+  .workspace-column:not([data-column="today"]) h2 { font-size: clamp(29px, 2.3vw, 34px); }
+  .workspace-group .task, .workspace-ghost { min-height: 58px; }
+  .workspace-group .task-title, .workspace-ghost .task-title { font-size: 16px; }
+  .workspace-column[data-column="today"] .task-title { font-size: 18px; }
+  .workspace-group .task-meta { font-size: 13px; }
+  .workspace-group .task-cb, .workspace-ghost .task-cb { width: 22px; height: 22px; flex-basis: 22px; }
+  .workspace-task-action, .workspace-select { width: 33px; height: 33px; }
+  .desktop-workspace #quickAddWrap { min-height: 60px; }
+  .workspace-drop-dates span { padding-block: 12px; font-size: 13px; }
 }
