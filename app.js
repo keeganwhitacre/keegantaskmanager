@@ -38,7 +38,6 @@ const filterRow = byId('filterRow');
 const search = byId('searchInput');
 const titleInput = byId('taskTitleInput');
 const finishIcon = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 4 4L19 6"/></svg>';
-const rightIcon = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m10 6 6 6-6 6"/></svg>';
 
 let currentView = 'today';
 let desktopCategory = '';
@@ -166,6 +165,11 @@ function taskView(task, today) {
 
 function upcomingDate(task) {
   return task.placement === 'someday' ? '' : task.scheduledFor || task.due || '';
+}
+
+function currentScheduleDestination(task) {
+  if (!task || taskView(task, localISO()) !== 'upcoming') return '';
+  return task.placement === 'someday' ? 'someday' : upcomingDate(task);
 }
 
 function normalizeTaskLink(value) {
@@ -404,11 +408,11 @@ function makeTaskRow(task, today, tomorrow) {
     handle.setAttribute('aria-label', 'Reorder ' + title);
     attachReorder(wrap, handle);
   } else if (currentView === 'today') {
-    attachSwipe(wrap, row, task.id, { action: 'finish', label: 'Finish', icon: finishIcon }, { action: 'schedule', label: 'Pick a date', icon: rightIcon });
+    attachSwipe(wrap, row, task.id, { action: 'finish', label: 'Finish' }, { action: 'schedule', label: 'Pick a date' });
   } else if (currentView === 'upcoming') {
-    attachSwipe(wrap, row, task.id, null, { action: 'schedule', label: 'Pick a date', icon: rightIcon });
+    attachSwipe(wrap, row, task.id, { action: 'today', label: 'Today' }, { action: 'schedule', label: 'Pick a date' });
   } else {
-    attachSwipe(wrap, row, task.id, null, { action: 'today', label: 'Today', icon: rightIcon });
+    attachSwipe(wrap, row, task.id, null, { action: 'today', label: 'Today' });
   }
   wrap.append(row);
   return wrap;
@@ -558,12 +562,9 @@ function attachSwipe(wrap, row, id, left, right) {
     if (!target) return null;
     const hint = document.createElement('div');
     hint.className = `swipe-hint ${index === 0 ? 'left' : 'right'}${target.action === 'finish' ? ' complete' : ''}`;
-    if (target.action === 'schedule') {
-      hint.classList.add('scheduling');
-      hint.dataset.destination = 0;
-    }
+    if (target.action !== 'finish') hint.dataset.destination = 0;
     hint.setAttribute('aria-hidden', 'true');
-    const icon = target.action === 'schedule' ? destinationIcon('Pick a date') : target.icon;
+    const icon = target.action === 'finish' ? finishIcon : destinationIcon(target.label);
     hint.innerHTML = '<span class="swipe-glyph">' + icon + '</span><span>' + target.label + '</span>';
     wrap.append(hint);
     return hint;
@@ -585,6 +586,7 @@ function attachSwipe(wrap, row, id, left, right) {
   const threshold = 76;
   const hasSchedule = right?.action === 'schedule';
   const scheduleLabel = hasSchedule ? hints[1].lastElementChild : null;
+  let currentDestination;
   let tomorrowThreshold;
 
   function resetSwipe() {
@@ -644,7 +646,11 @@ function attachSwipe(wrap, row, id, left, right) {
     startX = event.clientX;
     startY = event.clientY;
     distance = 0;
-    if (hasSchedule) tomorrowThreshold = Math.max(130, Math.min(wrap.clientWidth * .46, 175));
+    if (hasSchedule) {
+      currentDestination = currentScheduleDestination(state.tasks.find(task => task.id === id));
+      tomorrowThreshold = currentDestination === calendarDate(1) ? Infinity
+        : Math.max(130, Math.min(wrap.clientWidth * .46, 175));
+    }
     swiping = false;
     blockedClick = false;
     row.classList.remove('moving');
@@ -710,18 +716,21 @@ function attachSwipe(wrap, row, id, left, right) {
     const scheduling = distance > 0 && hasSchedule;
     const tomorrow = scheduling && distance >= tomorrowThreshold;
     if (scheduling && distance >= threshold && !tomorrow && gestureRow !== row) {
-      openRowGesture(row, [
-        { label: 'Tomorrow', destination: 1, run: () => commitSwipe('schedule', calendarDate(1)) },
-        { label: 'Someday', destination: 2, run: () => commitSwipe('someday') },
+      const options = [
+        { label: 'Tomorrow', destination: 1, date: calendarDate(1), run: () => commitSwipe('schedule', calendarDate(1)) },
+        { label: 'Someday', destination: 2, date: 'someday', run: () => commitSwipe('someday') },
         { label: 'Pick a date', destination: 0, run: openSwipeDatePicker },
-      ], document.documentElement.clientWidth / 2, 0, 'schedule');
+      ];
+      openRowGesture(row, options.filter(option => option.date !== currentDestination),
+        document.documentElement.clientWidth / 2, 0, 'schedule');
     }
     if (gestureRow === row) {
       if (!scheduling || distance < threshold) closeRowGesture();
       else highlightRowGesture(event.clientX, event.clientY);
     }
-    if (scheduleLabel) {
+    if (scheduleLabel && hints[1].dataset.destination !== (tomorrow ? '1' : '0')) {
       scheduleLabel.textContent = tomorrow ? 'Tomorrow' : 'Pick a date';
+      hints[1].firstElementChild.innerHTML = destinationIcon(scheduleLabel.textContent);
       hints[1].dataset.destination = tomorrow ? 1 : 0;
     }
     const span = scheduling ? 118 : 82;
@@ -741,7 +750,6 @@ function attachSwipe(wrap, row, id, left, right) {
         const visible = index === 0 ? distance < 0 : distance > 0;
         hint.style.opacity = visible ? Math.min(1, Math.abs(distance) / 44) : 0;
         hint.classList.toggle('ready', visible && Math.abs(distance) >= threshold);
-        hint.classList.toggle('tomorrow', visible && tomorrow);
       }
     });
   });
@@ -1053,6 +1061,15 @@ function openScheduleSheet(id) {
   form.dataset.taskId = id;
   byId('scheduleTaskName').textContent = task.title || task.text || 'Untitled task';
   byId('scheduleCalendar').open = false;
+  scheduleCurrentDestination = currentScheduleDestination(task);
+  const shownDates = new Set([scheduleCurrentDestination]);
+  const presets = schedulePresets();
+  for (const button of schedulePresetButtons) {
+    const date = calendarDate(presets[button.dataset.schedule]);
+    button.hidden = shownDates.has(date);
+    shownDates.add(date);
+  }
+  byId('scheduleSomeday').hidden = scheduleCurrentDestination === 'someday';
   const currentDate = upcomingDate(task);
   scheduleLimit = Math.max(3650, scheduleOffset(currentDate) || 1);
   scheduleDrag = null;
@@ -1063,6 +1080,8 @@ function openScheduleSheet(id) {
 const scheduleRuler = byId('scheduleRuler');
 const scheduleTrack = byId('scheduleTicks');
 const scheduleInput = byId('scheduleDate');
+const scheduleSave = byId('scheduleSave');
+const schedulePresetButtons = byId('scheduleSheet').querySelectorAll('[data-schedule]');
 const scheduleDayLength = 86_400_000;
 const scheduleStep = 52;
 const scheduleTicks = Array.from({ length: 11 }, () => document.createElement('span'));
@@ -1070,6 +1089,7 @@ const scheduleWeekday = new Intl.DateTimeFormat(undefined, { weekday: 'long' });
 const scheduleShortDay = new Intl.DateTimeFormat(undefined, { weekday: 'short' });
 const scheduleFullDate = new Intl.DateTimeFormat(undefined, { month: 'long', day: 'numeric', year: 'numeric' });
 let scheduleSelected;
+let scheduleCurrentDestination;
 let scheduleLimit = 3650;
 let scheduleDrag;
 scheduleTrack.append(...scheduleTicks);
@@ -1090,6 +1110,7 @@ function paintSchedule(position) {
   // Compress a short stretch around each preset so the ticks linger there.
   scheduleTrack.style.transform = `translateX(${-(nearPreset ? offset * (.5 + Math.abs(offset) / .48) : offset) * scheduleStep}px)`;
   const iso = calendarDate(selected);
+  scheduleSave.disabled = iso === scheduleCurrentDestination;
   if (scheduleSelected === selected && scheduleInput.value === iso) return;
   scheduleSelected = selected;
   const date = new Date(iso + 'T12:00:00');
@@ -1163,8 +1184,10 @@ scheduleRuler.addEventListener('keydown', event => {
 
 function saveSchedule(date) {
   const id = byId('scheduleForm').dataset.taskId;
+  const task = state.tasks.find(item => item.id === id && !item.done);
+  if (task && currentScheduleDestination(task) === (date || 'someday')) return;
   closeSheet();
-  if (state.tasks.some(task => task.id === id && !task.done)) {
+  if (task) {
     if (currentView === 'upcoming' && !reducedMotion.matches) swipeArrivals.add(id);
     pulseSwipeTab('upcoming');
     performTaskAction(id, date ? 'schedule' : 'someday', 0, date);
@@ -2417,7 +2440,7 @@ byId('rescheduleBtn').addEventListener('click', () => {
   closeSheet();
   openScheduleSheet(state.editingId);
 });
-for (const button of byId('scheduleSheet').querySelectorAll('[data-schedule]')) {
+for (const button of schedulePresetButtons) {
   button.addEventListener('click', () => saveSchedule(calendarDate(schedulePresets()[button.dataset.schedule])));
 }
 byId('scheduleSomeday').addEventListener('click', () => saveSchedule());

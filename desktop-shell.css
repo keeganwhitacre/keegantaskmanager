@@ -131,31 +131,42 @@
   position: absolute; inset: 0; display: grid; grid-template-columns: min(70px, 30%) 1fr;
   align-items: center; justify-items: center; align-content: center; gap: 2px;
   opacity: 0; pointer-events: none; font-size: 10px; font-weight: 680;
-  color: var(--destination-ink, var(--accent)); background: var(--bg-input); border-radius: inherit;
+  --swipe-direction: 90deg; --swipe-glow-strength: 72%;
+  color: var(--destination-ink); border-radius: inherit;
+  background:
+    linear-gradient(180deg, var(--destination-glass-sheen), transparent 52%),
+    linear-gradient(var(--swipe-direction),
+      color-mix(in srgb, var(--destination-glow) var(--swipe-glow-strength), var(--destination-fill)),
+      var(--destination-fill) 28%, var(--bg-input) 64%);
 }
 .swipe-hint > span { grid-column: 1; white-space: nowrap; }
-.swipe-hint.left { grid-template-columns: 1fr min(70px, 30%); }
+.swipe-hint.left { grid-template-columns: 1fr min(70px, 30%); --swipe-direction: 270deg; }
 .swipe-hint.left > span { grid-column: 2; }
 .swipe-glyph {
   display: grid; place-items: center; width: 25px; height: 25px; border-radius: 50%;
-  background: var(--destination-fill, var(--accent-faded));
+  background: var(--destination-fill);
+  border: 1px solid color-mix(in srgb, var(--destination-ink) 19%, transparent);
+  box-shadow: inset 0 1px 0 var(--destination-glass-sheen);
   transition: transform .13s ease-out, background-color .13s ease-out;
 }
 .swipe-hint svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.85; stroke-linecap: round; stroke-linejoin: round; }
 .swipe-hint.ready .swipe-glyph { transform: scale(1.08); }
-.swipe-hint.complete { --destination-ink: #205c43; --destination-fill: #e4f2eb; }
-[data-theme="dark"] .swipe-hint.complete { --destination-ink: #a8dfba; --destination-fill: #21372c; }
-.nav-btn { --swipe-tab-ink: var(--accent); --swipe-tab-fill: var(--accent-faded); }
-.nav-btn[data-view="finished"] { --swipe-tab-ink: #205c43; --swipe-tab-fill: #e4f2eb; }
-[data-theme="dark"] .nav-btn[data-view="finished"] { --swipe-tab-ink: #a8dfba; --swipe-tab-fill: #21372c; }
+.swipe-hint.ready { --swipe-glow-strength: 100%; }
+.swipe-hint.complete { --destination-ink: #205c43; --destination-fill: #e4f2eb; --destination-glow: #a0dcb5; }
+[data-theme="dark"] .swipe-hint.complete { --destination-ink: #a8dfba; --destination-fill: #21372c; --destination-glow: #286343; }
+.nav-btn { --swipe-tab-ink: #12599e; --swipe-tab-fill: #b8d8ff; }
+[data-theme="dark"] .nav-btn { --swipe-tab-ink: #b9dcff; --swipe-tab-fill: #274e79; }
+.nav-btn[data-view="finished"] { --swipe-tab-ink: #205c43; --swipe-tab-fill: #ade2bf; }
+[data-theme="dark"] .nav-btn[data-view="finished"] { --swipe-tab-ink: #a8dfba; --swipe-tab-fill: #2b6547; }
 .nav-btn:is(.swipe-preview, .swipe-arrival):not(.active) { color: var(--swipe-tab-ink); }
 .nav-btn.swipe-preview:not(.active) {
-  background: var(--swipe-tab-fill);
+  background: linear-gradient(145deg, var(--destination-glass-sheen), transparent 65%), var(--swipe-tab-fill);
   transition: background-color .10s ease-out, color .10s ease-out;
 }
 
-.schedule-options { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.schedule-options { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 8px; }
 .schedule-options .sheet-btn { margin: 0; padding: 12px 4px; font-size: 13px; min-height: 44px; border-radius: 24px; }
+#scheduleSave:disabled { opacity: .44; cursor: default; }
 #scheduleTaskName {
   margin: 0; padding: 12px 16px; border-radius: 16px; background: var(--bg-input);
   font-weight: 650; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
@@ -818,22 +829,22 @@
 }
 
 [data-destination="0"], #quickAddDestination:not([data-destination]) {
-  --destination-fill: #e6f0fc; --destination-ink: #12599e;
+  --destination-fill: #e6f0fc; --destination-ink: #12599e; --destination-glow: #9ac7fa;
 }
 [data-destination="1"] {
-  --destination-fill: #fff4d5; --destination-ink: #795600;
+  --destination-fill: #fff4d5; --destination-ink: #795600; --destination-glow: #f7d577;
 }
 [data-destination="2"] {
-  --destination-fill: #feecdf; --destination-ink: #923f15;
+  --destination-fill: #feecdf; --destination-ink: #923f15; --destination-glow: #f6b38b;
 }
 [data-theme="dark"] :is([data-destination="0"], #quickAddDestination:not([data-destination])) {
-  --destination-fill: #172b42; --destination-ink: #a9d2ff;
+  --destination-fill: #172b42; --destination-ink: #a9d2ff; --destination-glow: #2e5686;
 }
 [data-theme="dark"] [data-destination="1"] {
-  --destination-fill: #362d18; --destination-ink: #f9d986;
+  --destination-fill: #362d18; --destination-ink: #f9d986; --destination-glow: #72541b;
 }
 [data-theme="dark"] [data-destination="2"] {
-  --destination-fill: #39261c; --destination-ink: #ffc09b;
+  --destination-fill: #39261c; --destination-ink: #ffc09b; --destination-glow: #75462f;
 }
 
 
@@ -852,7 +863,7 @@
   backdrop-filter: blur(14px) saturate(145%);
   -webkit-backdrop-filter: blur(14px) saturate(145%);
   box-shadow: 0 9px 18px -9px var(--destination-glass-shadow), inset 0 1px 0 var(--destination-glass-sheen);
-  width: min(342px, calc(100vw - 16px)); grid-template-columns: repeat(3, minmax(0, 1fr));
+  width: min(342px, calc(100vw - 16px)); grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr);
   gap: 3px; padding: 4px; border-radius: 99px;
 }
 #rowGestureMenu[data-kind="hold"] {
@@ -883,13 +894,18 @@
 #rowGestureMenu[data-kind="schedule"] button {
   display: flex; align-items: center; justify-content: center; gap: 4px;
   min-height: 44px; border-radius: 99px; padding: 0 4px;
-  border: 1px solid transparent; white-space: nowrap;
+  --tray-glow-strength: 28%;
+  color: var(--destination-ink);
+  background: linear-gradient(150deg,
+    color-mix(in srgb, var(--destination-glow) var(--tray-glow-strength), var(--destination-fill)),
+    var(--destination-fill) 78%);
+  border: 1px solid color-mix(in srgb, var(--destination-ink) 16%, transparent);
+  box-shadow: inset 0 1px 0 var(--destination-glass-sheen);
+  white-space: nowrap;
 }
 #rowGestureMenu[data-kind="schedule"] button.gesture-target {
-  color: var(--destination-ink);
-  background: color-mix(in srgb, var(--destination-fill) 76%, transparent);
-  border-color: color-mix(in srgb, var(--destination-ink) 28%, transparent);
-  box-shadow: inset 0 1px 0 var(--destination-glass-sheen);
+  --tray-glow-strength: 76%;
+  border-color: color-mix(in srgb, var(--destination-ink) 42%, transparent);
   transform: scale(1.025);
 }
 .row-gesture-icon {
