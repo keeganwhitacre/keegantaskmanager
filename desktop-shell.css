@@ -85,15 +85,32 @@
 .task-meta.has-scheduled-date { flex-wrap: wrap; }
 .task-meta:not(:empty) { margin-top: 2px; }
 .task-meta .due { margin: 0; font: inherit; flex-shrink: 0; }
-.task-meta .cat { color: var(--text-2); display: inline-block; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: inherit; }
+.task-meta .cat { display: inline-block; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: inherit; }
 .category-choice { display: inline-flex; align-items: center; gap: 6px; }
 .task-category-picker { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
 .task-category-picker .sheet-label, .task-category-picker .chip-row { margin: 0; }
 .task-category-picker .s-chip { padding: 6px 10px; font-size: 13px; }
 .task-meta .cat::before { display: inline-block; vertical-align: 1px; width: 5px; height: 5px; margin-right: 4px; box-shadow: none; }
-:root:not(.desktop-workspace) #taskScroll .task { min-height: 60px; }
-:root:not(.desktop-workspace) #taskScroll .task-title { font-size: 17px; line-height: 1.28; }
+:root:not(.desktop-workspace) #taskScroll .section > div {
+  border-top-color: color-mix(in srgb, var(--border), var(--bg-surface) 30%);
+  box-shadow: 0 5px 16px -7px rgb(0 0 0 / .16), 0 1px 3px rgb(0 0 0 / .045);
+}
+:root:not(.desktop-workspace) #taskScroll .task-wrap { border-bottom-color: transparent; }
+:root:not(.desktop-workspace) #taskScroll .task-wrap:not(:last-child, .swipe-lifted, .leaving)::before {
+  content: ''; position: absolute; inset: auto 16px 0; z-index: 2;
+  height: 0.5px; background: var(--border); pointer-events: none;
+}
+:root:not(.desktop-workspace) #taskScroll .task { min-height: 60px; padding: 16px; }
+:root:not(.desktop-workspace) #taskScroll .task-title { font-size: 17px; line-height: 1.28; font-weight: 540; }
 :root:not(.desktop-workspace) #taskScroll .task-meta { font-size: 13px; }
+:root:not(.desktop-workspace) #taskScroll .task-meta:has(.cat) { opacity: 1; }
+:root:not(.desktop-workspace) #taskScroll .task-meta .cat {
+  padding: 2px 7px; border-radius: 99px;
+  background: var(--category-tint);
+  color: color-mix(in srgb, var(--category-color) 72%, var(--text-1));
+  font-size: 12px; line-height: 1.35;
+}
+:root:not(.desktop-workspace) #taskScroll .task-meta .cat::before { background: currentColor; }
 .task-repeat { flex-shrink: 0; }
 .task-reorder {
   display: grid; place-items: center; width: 38px; height: 38px; flex: 0 0 38px;
@@ -612,8 +629,9 @@
 }
 [data-category="work"] { --category-color: var(--category-work); }
 [data-category="personal"] { --category-color: var(--category-personal); }
+[data-category] { --category-tint: color-mix(in srgb, var(--category-color) 17%, var(--bg-surface)); }
 .action-pill[data-category] {
-  --destination-fill: color-mix(in srgb, var(--category-color) 17%, var(--bg-surface));
+  --destination-fill: var(--category-tint);
 }
 [data-destination="0"], #quickAddDestination:not([data-destination]) {
   --destination-fill: #e6f0fc; --destination-ink: #12599e; --destination-glow: #9ac7fa;
