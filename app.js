@@ -2640,9 +2640,15 @@ updateWorkspaceLayout();
 
 function playLaunchEntrance() {
   const installed = navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
-  if (!installed || !mobileLayout.matches || reducedMotion.matches || document.hidden) return;
-  const parts = [
-    [tasksView.querySelector('.header'), '0 -9px', '0 1px', 0, 230],
+  const isDesktop = desktopWorkspace.matches;
+  if ((!isDesktop && (!installed || !mobileLayout.matches)) || reducedMotion.matches || document.hidden) return;
+  const header = tasksView.querySelector('.header');
+  const parts = isDesktop ? [
+    [header, '0 -7px', '0 0', 0, 210],
+    ...[...byId('desktopBoard').children].map((column, i) => [column, '0 9px', '0 -1px', 10 + i * 16, 240]),
+    [composer, '0 10px', '0 -1px', 35, 240],
+  ] : [
+    [header, '0 -9px', '0 1px', 0, 230],
     [taskList, '12px 0', '-1px 0', 16, 250],
     [composer, '0 12px', '0 -2px', 28, 255],
     [nav, '0 12px', '0 -2px', 28, 255],
@@ -2666,6 +2672,7 @@ function playLaunchEntrance() {
   window.addEventListener('pagehide', stop, options);
   reducedMotion.addEventListener('change', stop, options);
   mobileLayout.addEventListener('change', stop, options);
+  desktopWorkspace.addEventListener('change', stop, options);
   Promise.allSettled(animations.map(animation => animation.finished)).then(() => listeners.abort());
 }
 

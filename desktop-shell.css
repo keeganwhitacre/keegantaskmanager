@@ -551,11 +551,6 @@
     visibility: hidden; pointer-events: none; transition: visibility 0s linear .2s;
   }
   #destinationPicker:not([inert]) { visibility: visible; transition: none; }
-  #destinationPicker:not([inert])::before {
-    content: ''; position: absolute; inset: -53px -4px auto; height: 106px;
-    border-radius: 28px; background: var(--destination-glass); border: 1px solid var(--destination-glass-rim);
-    box-shadow: 0 7px 16px -11px var(--destination-glass-shadow); pointer-events: none;
-  }
   #destinationPicker button {
     position: absolute; inset: -17px 0 auto; width: 100%; text-align: center;
     opacity: 0; transform: scale(.86);
@@ -637,11 +632,11 @@
 }
 
 
-#rowGestureShade {
+:is(#rowGestureShade, #workspaceMarkingShade) {
   position: fixed; inset: 0; z-index: 128; background: rgba(0,0,0,.12);
   -webkit-backdrop-filter: blur(3px); backdrop-filter: blur(3px);
 }
-[data-theme="dark"] #rowGestureShade { background: rgba(0,0,0,.23); }
+[data-theme="dark"] :is(#rowGestureShade, #workspaceMarkingShade) { background: rgba(0,0,0,.23); }
 #rowGestureMenu {
   position: fixed; z-index: 129; display: grid; isolation: isolate;
   color: var(--text-1);
@@ -655,15 +650,17 @@
   width: min(342px, calc(100vw - 16px)); grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr);
   gap: 3px; padding: 4px; border-radius: 99px;
 }
-#rowGestureMenu[data-kind="hold"] {
-  width: min(220px, calc(100vw - 16px));
-  grid-template-columns: repeat(3, minmax(0, 1fr)); grid-template-rows: 65px 64px 64px;
-  padding: 5px 6px 4px;
+:is(#rowGestureMenu[data-kind="hold"], #workspaceMarkingMenu) {
   --hold-surface: rgba(252,253,255,.94);
   --hold-edge: rgba(255,255,255,.78);
   --hold-anchor: rgba(252,253,255,.54);
 }
-[data-theme="dark"] #rowGestureMenu[data-kind="hold"] {
+#rowGestureMenu[data-kind="hold"] {
+  width: min(220px, calc(100vw - 16px));
+  grid-template-columns: repeat(3, minmax(0, 1fr)); grid-template-rows: 65px 64px 64px;
+  padding: 5px 6px 4px;
+}
+[data-theme="dark"] :is(#rowGestureMenu[data-kind="hold"], #workspaceMarkingMenu) {
   --hold-surface: rgba(45,48,55,.94);
   --hold-edge: rgba(255,255,255,.18);
   --hold-anchor: rgba(35,38,46,.50);
@@ -703,7 +700,7 @@
   box-shadow: 0 5px 16px -4px rgba(0,0,0,.37);
   transition: transform .16s ease-out, background-color .13s ease, border-color .13s ease, box-shadow .13s ease;
 }
-#rowGestureMenu[data-kind="hold"] button > span:last-child {
+:is(#rowGestureMenu[data-kind="hold"] button > span:last-child, .workspace-mark-label) {
   padding: 1px 7px; border-radius: 99px; line-height: 15px;
   background: var(--hold-surface); border: 1px solid var(--hold-edge);
   box-shadow: 0 2px 8px rgba(0,0,0,.12);
