@@ -475,12 +475,17 @@ function openRowGesture(row, actions, x, y, kind) {
   rowGestureMenu.style.top = Math.max(8, Math.min(viewportHeight - height - 8, fitTop)) + 'px';
 }
 
+function withinGestureTarget(button, x, y, margin = 0) {
+  const bounds = button.getBoundingClientRect();
+  return x >= bounds.left - margin && x <= bounds.right + margin
+    && y >= bounds.top - margin && y <= bounds.bottom + margin;
+}
+
 function rowGestureTarget(x, y) {
   if (rowGestureMenu.hidden) return null;
-  return [...rowGestureMenu.querySelectorAll('button')].find(button => {
-    const rect = button.getBoundingClientRect();
-    return x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom;
-  });
+  const previous = rowGestureMenu.querySelector('.gesture-target:not(.gesture-danger)');
+  if (previous && withinGestureTarget(previous, x, y, 6)) return previous;
+  return [...rowGestureMenu.querySelectorAll('button')].find(button => withinGestureTarget(button, x, y));
 }
 
 function highlightRowGesture(x, y) {
@@ -520,6 +525,33 @@ taskList.addEventListener('touchmove', event => {
   if (!rowGestureMenu.hidden && event.cancelable && event.touches.length === 1) event.preventDefault();
 }, { passive: false });
 
+const swipeArrivals = new Set();
+let swipePreviewOwner;
+let swipePreviewTab;
+const tabPulses = new WeakMap();
+
+function previewSwipeTab(owner, view) {
+  if (!view && swipePreviewOwner !== owner) return;
+  const tab = view && view !== currentView ? nav.querySelector(`[data-view="${view}"]`) : null;
+  if (tab !== swipePreviewTab) {
+    swipePreviewTab?.classList.remove('swipe-preview');
+    tab?.classList.add('swipe-preview');
+    swipePreviewTab = tab;
+  }
+  swipePreviewOwner = tab ? owner : null;
+}
+
+function pulseSwipeTab(view) {
+  if (!mobileLayout.matches || view === currentView) return;
+  const tab = nav.querySelector(`[data-view="${view}"]`);
+  tabPulses.get(tab)?.cancel();
+  tab.classList.add('swipe-arrival');
+  const pulse = tab.animate([{ backgroundColor: 'var(--swipe-tab-fill)' }, { backgroundColor: 'transparent' }],
+    { duration: reducedMotion.matches ? 0 : 300, easing: 'ease-out' });
+  tabPulses.set(tab, pulse);
+  pulse.onfinish = () => tab.classList.remove('swipe-arrival');
+}
+
 function attachSwipe(wrap, row, id, left, right) {
   row.classList.add('swipeable');
   const hints = [left, right].map((target, index) => {
@@ -531,7 +563,8 @@ function attachSwipe(wrap, row, id, left, right) {
       hint.dataset.destination = 0;
     }
     hint.setAttribute('aria-hidden', 'true');
-    hint.innerHTML = target.icon + '<span>' + target.label + '</span>';
+    const icon = target.action === 'schedule' ? destinationIcon('Pick a date') : target.icon;
+    hint.innerHTML = '<span class="swipe-glyph">' + icon + '</span><span>' + target.label + '</span>';
     wrap.append(hint);
     return hint;
   });
@@ -546,22 +579,61 @@ function attachSwipe(wrap, row, id, left, right) {
   let holdTimer;
   let holding = false;
   let steering = false;
+  let rebound;
+  let grabbedRebound = false;
+  let originOffset = 0;
   const threshold = 76;
   const hasSchedule = right?.action === 'schedule';
-  const scheduleLabel = hasSchedule ? hints[1].querySelector('span') : null;
+  const scheduleLabel = hasSchedule ? hints[1].lastElementChild : null;
   let tomorrowThreshold;
+
+  function resetSwipe() {
+    row.style.transform = '';
+    wrap.classList.remove('swipe-lifted');
+    wrap.style.removeProperty('--swipe-lift');
+  }
+
+  function settleSwipe() {
+    previewSwipeTab(row);
+    hints.forEach(hint => { if (hint) hint.style.opacity = 0; });
+    if (!row.style.transform || reducedMotion.matches) {
+      resetSwipe();
+      return;
+    }
+    const from = getComputedStyle(row).transform;
+    const x = from === 'none' ? 0 : new DOMMatrixReadOnly(from).m41;
+    const overshoot = Math.min(4, Math.abs(x) * .075) * -Math.sign(x);
+    const animation = row.animate([
+      { transform: from, easing: 'cubic-bezier(.2,.82,.28,1)' },
+      { offset: .74, transform: `translateX(${overshoot}px)`, easing: 'ease-out' },
+      { transform: 'translateX(0)' },
+    ], { duration: 200, fill: 'both' });
+    rebound = animation;
+    animation.onfinish = () => {
+      if (rebound !== animation) return;
+      resetSwipe();
+      animation.cancel();
+      rebound = null;
+    };
+  }
+
+  function swipeDestination(action) {
+    return action === 'finish' ? 'finished' : action === 'today' ? 'today' : 'upcoming';
+  }
 
   function commitSwipe(action, date) {
     committed = true;
+    previewSwipeTab(row);
+    const destination = swipeDestination(action);
+    pulseSwipeTab(destination);
+    if (destination === currentView && !reducedMotion.matches) swipeArrivals.add(id);
     row.classList.add('moving');
-    row.style.transform = `translateX(${distance < 0 ? -100 : 100}%)`;
+    row.style.transform = `translateX(${distance < 0 ? -110 : 110}%) scale(.97)`;
     performTaskAction(id, action, collapseTaskRow(wrap), date);
   }
 
   function openSwipeDatePicker() {
-    row.classList.add('moving');
-    row.style.transform = '';
-    hints[1].style.opacity = 0;
+    settleSwipe();
     openScheduleSheet(id);
   }
 
@@ -576,9 +648,18 @@ function attachSwipe(wrap, row, id, left, right) {
     swiping = false;
     blockedClick = false;
     row.classList.remove('moving');
+    grabbedRebound = Boolean(rebound);
+    originOffset = 0;
+    if (rebound) {
+      const from = getComputedStyle(row).transform;
+      originOffset = from === 'none' ? 0 : new DOMMatrixReadOnly(from).m41;
+      row.style.transform = from;
+      rebound.cancel();
+      rebound = null;
+    }
     holding = false;
     steering = false;
-    if (event.pointerType === 'touch') {
+    if (event.pointerType === 'touch' && !grabbedRebound) {
       holdTimer = setTimeout(() => {
         if (!row.isConnected || pointer === null) return;
         holding = true;
@@ -615,7 +696,11 @@ function attachSwipe(wrap, row, id, left, right) {
     }
     if (Math.hypot(dx, dy) > 8) clearTimeout(holdTimer);
     if (!swiping) {
-      if (Math.abs(dy) > 8 && Math.abs(dy) >= Math.abs(dx)) { pointer = null; return; }
+      if (Math.abs(dy) > 8 && Math.abs(dy) >= Math.abs(dx)) {
+        pointer = null;
+        if (grabbedRebound) settleSwipe();
+        return;
+      }
       if (Math.abs(dx) < 9) return;
       swiping = true;
       blockedClick = true;
@@ -639,9 +724,18 @@ function attachSwipe(wrap, row, id, left, right) {
       scheduleLabel.textContent = tomorrow ? 'Tomorrow' : 'Pick a date';
       hints[1].dataset.destination = tomorrow ? 1 : 0;
     }
-    const limit = scheduling ? tomorrowThreshold + 30 : 132;
-    const visibleDistance = Math.sign(distance) * Math.min(limit, Math.abs(distance));
-    row.style.transform = `translateX(${visibleDistance}px)`;
+    const span = scheduling ? 118 : 82;
+    const travel = Math.abs(distance);
+    const resisted = travel <= threshold ? travel - 12 * (travel / threshold) ** 2
+      : threshold - 12 + span * (1 - Math.exp(-.68 * (travel - threshold) / span));
+    const carry = originOffset * Math.max(0, 1 - Math.abs(dx) / 42);
+    const visibleDistance = carry + Math.sign(distance) * resisted;
+    const lift = reducedMotion.matches ? 0 : Math.max(0, Math.min(1, (Math.abs(visibleDistance) - 43) / 26));
+    wrap.classList.toggle('swipe-lifted', lift > 0);
+    wrap.style.setProperty('--swipe-lift', lift);
+    row.style.transform = `translate(${visibleDistance}px, ${-2 * lift}px) scale(${1 - .028 * lift})`;
+    const target = distance < 0 ? left : right;
+    previewSwipeTab(row, target && travel >= threshold ? swipeDestination(target.action) : null);
     hints.forEach((hint, index) => {
       if (hint) {
         const visible = index === 0 ? distance < 0 : distance > 0;
@@ -665,7 +759,10 @@ function attachSwipe(wrap, row, id, left, right) {
       else rowGestureMenu.firstElementChild?.focus({ preventScroll: true });
       return;
     }
-    if (!swiping) return;
+    if (!swiping) {
+      if (grabbedRebound) settleSwipe();
+      return;
+    }
     if (picked) {
       picked.click();
       return;
@@ -678,9 +775,7 @@ function attachSwipe(wrap, row, id, left, right) {
     } else if (target) {
       commitSwipe(target.action, target.action === 'schedule' ? calendarDate(1) : undefined);
     } else {
-      row.classList.add('moving');
-      row.style.transform = '';
-      hints.forEach(hint => { if (hint) hint.style.opacity = 0; });
+      settleSwipe();
     }
   }
 
@@ -783,7 +878,10 @@ function replaceTaskList(...nodes) {
 
 function render(afterDeparture = false) {
   afterDeparture = afterDeparture === true;
-  if (!afterDeparture) closeRowGesture();
+  if (!afterDeparture) {
+    closeRowGesture();
+    previewSwipeTab(swipePreviewOwner);
+  }
   const today = localISO();
   const tomorrow = calendarDate(1);
   const query = search.value.trim().toLowerCase();
@@ -807,6 +905,7 @@ function render(afterDeparture = false) {
   displayedCompletion = false;
   if (!tasks.length) {
     closeRowGesture();
+    swipeArrivals.clear();
     const empty = document.createElement('div');
     empty.className = 'task-empty';
     empty.textContent = query || (desktopWorkspace.matches && desktopCategory) ? 'No matching tasks.' : {
@@ -872,6 +971,13 @@ function render(afterDeparture = false) {
     section.append(rows);
     return section;
   }));
+  if (swipeArrivals.size && currentView === 'upcoming' && !reducedMotion.matches) {
+    for (const row of taskRows()) {
+      if (!swipeArrivals.has(row.dataset.taskId)) continue;
+      row.querySelector('.task').animate([{ opacity: .45 }, { opacity: 1 }], { duration: 170, easing: 'ease-out' });
+    }
+  }
+  swipeArrivals.clear();
 }
 
 function setReorderMode(active) {
@@ -887,6 +993,7 @@ function switchView(view, swipeOffset = 0) {
   setDestinationPicker(false);
   setReach(false);
   listTransition?.cancel();
+  swipeArrivals.clear();
   if (document.activeElement.closest('.task-wrap')) byId('viewTitle').focus({ preventScroll: true });
   currentView = view;
   if (view !== 'today') closeBatchPreview();
@@ -1058,6 +1165,8 @@ function saveSchedule(date) {
   const id = byId('scheduleForm').dataset.taskId;
   closeSheet();
   if (state.tasks.some(task => task.id === id && !task.done)) {
+    if (currentView === 'upcoming' && !reducedMotion.matches) swipeArrivals.add(id);
+    pulseSwipeTab('upcoming');
     performTaskAction(id, date ? 'schedule' : 'someday', 0, date);
   }
 }
@@ -1481,8 +1590,11 @@ let dockChildTimer;
 let dockHoveredParent;
 
 function dockActionAt(x, y) {
+  if (quickActions.inert) return null;
+  const previous = quickActions.querySelector('.gesture-target');
+  if (previous && withinGestureTarget(previous, x, y, 5)) return previous;
   const target = document.elementFromPoint(x, y)?.closest('.quick-action, .quick-child');
-  return target && quickActions.contains(target) && !quickActions.inert ? target : null;
+  return target && quickActions.contains(target) ? target : null;
 }
 
 function showDockChildren(parent) {
@@ -1566,12 +1678,12 @@ nav.addEventListener('pointermove', event => {
 nav.addEventListener('pointerup', event => {
   if (quickMenuDrag?.id !== event.pointerId) return;
   const { x, y, opened } = quickMenuDrag;
+  const action = opened ? dockActionAt(event.clientX, event.clientY) : null;
   quickMenuDrag = null;
   highlightDockAction(null);
   hoverDockParent(null);
   if (opened) {
     suppressDockClick = true;
-    const action = dockActionAt(event.clientX, event.clientY);
     if (action) {
       if (action === dockChildParent) showDockChildren(null);
       action.click();

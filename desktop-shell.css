@@ -67,6 +67,15 @@
 .task { position: relative; z-index: 1; align-items: center; min-height: 56px; padding: 14px; }
 .section h2 { font-size: 14px; color: var(--text-2); font-weight: 650; margin: 5px 4px 9px; }
 .task-wrap.leaving { pointer-events: none; }
+.section > div:has(> .swipe-lifted), .task-wrap.swipe-lifted { overflow: visible; }
+.section > div:has(> .swipe-lifted) > .task-wrap:first-child { border-radius: 16px 16px 0 0; }
+.section > div:has(> .swipe-lifted) > .task-wrap:last-child { border-radius: 0 0 16px 16px; }
+.section > div:has(> .swipe-lifted) > .task-wrap:only-child { border-radius: 16px; }
+.task-wrap.swipe-lifted { z-index: 3; }
+.task-wrap.swipe-lifted .task {
+  border-radius: calc(16px * var(--swipe-lift, 0));
+  box-shadow: 0 8px 20px -7px rgb(0 0 0 / calc(.31 * var(--swipe-lift, 0)));
+}
 #taskScroll, .task.swipeable { touch-action: pan-y pinch-zoom; }
 #taskScroll { overflow-x: hidden; }
 #taskScroll:has(.task-wrap.leaving) { overflow-anchor: none; }
@@ -119,17 +128,31 @@
   font: inherit; width: 100%; cursor: pointer;
 }
 .swipe-hint {
-  position: absolute; inset: 0; display: flex; align-items: center; gap: 5px;
-  padding: 0 12px; opacity: 0; pointer-events: none; font-size: 12px; font-weight: 700;
-  color: var(--accent); background: var(--accent-faded);
+  position: absolute; inset: 0; display: grid; grid-template-columns: min(70px, 30%) 1fr;
+  align-items: center; justify-items: center; align-content: center; gap: 2px;
+  opacity: 0; pointer-events: none; font-size: 10px; font-weight: 680;
+  color: var(--destination-ink, var(--accent)); background: var(--bg-input); border-radius: inherit;
 }
-.swipe-hint svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; }
-.swipe-hint.left { justify-content: flex-end; }
-.swipe-hint.complete { color: #176b34; background: #e2f5e7; }
-[data-theme="dark"] .swipe-hint.complete { color: #80e19d; background: #153022; }
-.swipe-hint.ready { color: #fff; background: #176abe; }
-.swipe-hint.complete.ready { color: #fff; background: #237547; }
-.swipe-hint.tomorrow { color: #fff; background: #17625b; }
+.swipe-hint > span { grid-column: 1; white-space: nowrap; }
+.swipe-hint.left { grid-template-columns: 1fr min(70px, 30%); }
+.swipe-hint.left > span { grid-column: 2; }
+.swipe-glyph {
+  display: grid; place-items: center; width: 25px; height: 25px; border-radius: 50%;
+  background: var(--destination-fill, var(--accent-faded));
+  transition: transform .13s ease-out, background-color .13s ease-out;
+}
+.swipe-hint svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.85; stroke-linecap: round; stroke-linejoin: round; }
+.swipe-hint.ready .swipe-glyph { transform: scale(1.08); }
+.swipe-hint.complete { --destination-ink: #205c43; --destination-fill: #e4f2eb; }
+[data-theme="dark"] .swipe-hint.complete { --destination-ink: #a8dfba; --destination-fill: #21372c; }
+.nav-btn { --swipe-tab-ink: var(--accent); --swipe-tab-fill: var(--accent-faded); }
+.nav-btn[data-view="finished"] { --swipe-tab-ink: #205c43; --swipe-tab-fill: #e4f2eb; }
+[data-theme="dark"] .nav-btn[data-view="finished"] { --swipe-tab-ink: #a8dfba; --swipe-tab-fill: #21372c; }
+.nav-btn:is(.swipe-preview, .swipe-arrival):not(.active) { color: var(--swipe-tab-ink); }
+.nav-btn.swipe-preview:not(.active) {
+  background: var(--swipe-tab-fill);
+  transition: background-color .10s ease-out, color .10s ease-out;
+}
 
 .schedule-options { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
 .schedule-options .sheet-btn { margin: 0; padding: 12px 4px; font-size: 13px; min-height: 44px; border-radius: 24px; }
@@ -814,10 +837,6 @@
 }
 
 
-.swipe-hint.scheduling {
-  color: var(--destination-ink); background: var(--destination-fill);
-}
-
 #rowGestureShade {
   position: fixed; inset: 0; z-index: 128; background: rgba(0,0,0,.12);
   -webkit-backdrop-filter: blur(3px); backdrop-filter: blur(3px);
@@ -871,6 +890,7 @@
   background: color-mix(in srgb, var(--destination-fill) 76%, transparent);
   border-color: color-mix(in srgb, var(--destination-ink) 28%, transparent);
   box-shadow: inset 0 1px 0 var(--destination-glass-sheen);
+  transform: scale(1.025);
 }
 .row-gesture-icon {
   display: grid; place-items: center; width: 42px; height: 42px; border-radius: 50%;
@@ -918,5 +938,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  #rowGestureMenu button, .row-gesture-icon { transition: none; }
+  #rowGestureMenu button, .row-gesture-icon, .swipe-glyph,
+  .nav-btn.swipe-preview:not(.active) { transition: none; }
+  #rowGestureMenu[data-kind="schedule"] button.gesture-target { transform: none; }
 }
