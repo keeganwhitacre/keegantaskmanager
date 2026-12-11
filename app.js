@@ -408,10 +408,17 @@ function openRowGesture(row, actions, x, y, kind) {
   gestureRow = row;
   rowGestureMenu.dataset.kind = kind;
   rowGestureMenu.setAttribute('aria-label', directional ? 'Task actions' : 'Reschedule options');
-  rowGestureMenu.replaceChildren(...actions.map(({ label, icon, run }) => {
+  rowGestureMenu.replaceChildren(...actions.map(({ label, icon, destination, run }) => {
     const button = document.createElement('button');
     button.type = 'button';
-    if (icon) button.insertAdjacentHTML('beforeend', icon);
+    if (destination !== undefined) button.dataset.destination = destination;
+    if (icon) {
+      const glyph = document.createElement('span');
+      glyph.className = 'row-gesture-icon';
+      glyph.setAttribute('aria-hidden', 'true');
+      glyph.innerHTML = icon;
+      button.append(glyph);
+    }
     const caption = document.createElement('span');
     caption.textContent = label;
     button.append(caption);
@@ -421,6 +428,13 @@ function openRowGesture(row, actions, x, y, kind) {
     });
     return button;
   }));
+  let hub;
+  if (directional) {
+    hub = document.createElement('span');
+    hub.className = 'row-gesture-hub';
+    hub.setAttribute('aria-hidden', 'true');
+    rowGestureMenu.append(hub);
+  }
   rowGestureMenu.hidden = false;
   rowGestureShade.hidden = !directional;
   const { width, height } = rowGestureMenu.getBoundingClientRect();
@@ -428,15 +442,20 @@ function openRowGesture(row, actions, x, y, kind) {
   const viewportWidth = document.documentElement.clientWidth;
   const left = Math.max(8, Math.min(viewportWidth - width - 8, x - width / 2));
   const rowBounds = row.getBoundingClientRect();
-  const top = directional ? y - height / 2 : rowBounds.top - height - 8;
-  const fitTop = !directional && top < 8 ? rowBounds.bottom + 8 : top;
+  const hubBounds = hub?.getBoundingClientRect();
+  const anchor = hubBounds
+    ? hubBounds.top - rowGestureMenu.getBoundingClientRect().top + hubBounds.height / 2
+    : 0;
+  const top = directional ? y - anchor : rowBounds.top - height - 8;
+  const headerBottom = tasksView.querySelector('.header').getBoundingClientRect().bottom;
+  const fitTop = !directional && top < Math.max(8, headerBottom) ? rowBounds.bottom + 8 : top;
   rowGestureMenu.style.left = left + 'px';
   rowGestureMenu.style.top = Math.max(8, Math.min(viewportHeight - height - 8, fitTop)) + 'px';
 }
 
 function rowGestureTarget(x, y) {
   if (rowGestureMenu.hidden) return null;
-  return [...rowGestureMenu.children].find(button => {
+  return [...rowGestureMenu.querySelectorAll('button')].find(button => {
     const rect = button.getBoundingClientRect();
     return x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom;
   });
@@ -444,7 +463,7 @@ function rowGestureTarget(x, y) {
 
 function highlightRowGesture(x, y) {
   const target = rowGestureTarget(x, y);
-  for (const button of rowGestureMenu.children) button.classList.toggle('gesture-target', button === target);
+  for (const button of rowGestureMenu.querySelectorAll('button')) button.classList.toggle('gesture-target', button === target);
 }
 
 function taskHoldActions(id) {
@@ -480,6 +499,10 @@ function attachSwipe(wrap, row, id, left, right) {
     if (!target) return null;
     const hint = document.createElement('div');
     hint.className = `swipe-hint ${index === 0 ? 'left' : 'right'}${target.action === 'finish' ? ' complete' : ''}`;
+    if (target.action === 'schedule') {
+      hint.classList.add('scheduling');
+      hint.dataset.destination = 0;
+    }
     hint.setAttribute('aria-hidden', 'true');
     hint.innerHTML = target.icon + '<span>' + target.label + '</span>';
     wrap.append(hint);
@@ -561,16 +584,19 @@ function attachSwipe(wrap, row, id, left, right) {
     const tomorrow = scheduling && distance >= tomorrowThreshold;
     if (scheduling && distance >= threshold && !tomorrow && gestureRow !== row) {
       openRowGesture(row, [
-        { label: 'Tomorrow', run: () => performTaskAction(id, 'schedule', 0, calendarDate(1)) },
-        { label: 'Someday', run: () => performTaskAction(id, 'someday') },
-        { label: 'Pick a date', run: () => openScheduleSheet(id) },
+        { label: 'Tomorrow', destination: 1, run: () => performTaskAction(id, 'schedule', 0, calendarDate(1)) },
+        { label: 'Someday', destination: 2, run: () => performTaskAction(id, 'someday') },
+        { label: 'Pick a date', destination: 0, run: () => openScheduleSheet(id) },
       ], document.documentElement.clientWidth / 2, 0, 'schedule');
     }
     if (gestureRow === row) {
       if (!scheduling || distance < threshold) closeRowGesture();
       else highlightRowGesture(event.clientX, event.clientY);
     }
-    if (scheduleLabel) scheduleLabel.textContent = tomorrow ? 'Tomorrow' : 'Pick a date';
+    if (scheduleLabel) {
+      scheduleLabel.textContent = tomorrow ? 'Tomorrow' : 'Pick a date';
+      hints[1].dataset.destination = tomorrow ? 1 : 0;
+    }
     const limit = scheduling ? tomorrowThreshold + 30 : 132;
     const visibleDistance = Math.sign(distance) * Math.min(limit, Math.abs(distance));
     row.style.transform = `translateX(${visibleDistance}px)`;
