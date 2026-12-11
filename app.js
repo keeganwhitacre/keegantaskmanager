@@ -20,6 +20,12 @@ const quickActionsBtn = byId('quickActionsBtn');
 const composer = byId('quickAddWrap');
 const morphSurface = byId('quickControlMorph');
 const quickAddDestinations = ['Today', 'Tomorrow', 'Someday'];
+const destinationGlyphs = {
+  Today: '<circle cx="8" cy="8" r="3"/><path d="M8 1v2m0 10v2M1 8h2m10 0h2M3 3l1.2 1.2m7.6 7.6L13 13m0-10-1.2 1.2m-7.6 7.6L3 13"/>',
+  Tomorrow: '<path d="M2 12h12M4 9a4 4 0 0 1 8 0M8 1v2M2 4l1.5 1.5M14 4l-1.5 1.5"/>',
+  Someday: '<circle cx="8" cy="8" r="6"/><path d="M8 4.5V8l2 1.5"/>',
+  'Pick a date': '<rect x="2" y="3.5" width="12" height="10.5" rx="2"/><path d="M2 7h12M5 2v3m6-3v3"/>',
+};
 const destinationButton = byId('quickAddDestination');
 const destinationPicker = byId('destinationPicker');
 const quickAdd = byId('quickAddInput');
@@ -412,6 +418,7 @@ function openRowGesture(row, actions, x, y, kind) {
     const button = document.createElement('button');
     button.type = 'button';
     if (destination !== undefined) button.dataset.destination = destination;
+    if (kind === 'schedule') button.innerHTML = destinationIcon(label);
     if (icon) {
       const glyph = document.createElement('span');
       glyph.className = 'row-gesture-icon';
@@ -1759,10 +1766,15 @@ function selectWheelChoice(choice) {
   if (restoreFocus) destinationButton.focus({ preventScroll: true });
 }
 
+function destinationIcon(label) {
+  return `<svg class="destination-icon" viewBox="0 0 16 16" aria-hidden="true">${destinationGlyphs[label]}</svg>`;
+}
+
 for (const [index, label] of quickAddDestinations.entries()) {
   const choice = document.createElement('button');
   choice.type = 'button';
-  choice.textContent = label;
+  choice.innerHTML = destinationIcon(label);
+  choice.append(label);
   choice.dataset.destination = index;
   choice.setAttribute('aria-pressed', index === 0);
   choice.addEventListener('click', event => {
