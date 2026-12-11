@@ -38,7 +38,6 @@ const filterRow = byId('filterRow');
 const search = byId('searchInput');
 const titleInput = byId('taskTitleInput');
 const finishIcon = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 4 4L19 6"/></svg>';
-const leftIcon = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14 6-6 6 6 6"/></svg>';
 const rightIcon = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m10 6 6 6-6 6"/></svg>';
 
 let currentView = 'today';
@@ -407,7 +406,7 @@ function makeTaskRow(task, today, tomorrow) {
   } else if (currentView === 'today') {
     attachSwipe(wrap, row, task.id, { action: 'finish', label: 'Finish', icon: finishIcon }, { action: 'schedule', label: 'Pick a date', icon: rightIcon });
   } else if (currentView === 'upcoming') {
-    attachSwipe(wrap, row, task.id, { action: 'today', label: 'Today', icon: leftIcon }, { action: 'schedule', label: 'Pick a date', icon: rightIcon });
+    attachSwipe(wrap, row, task.id, null, { action: 'schedule', label: 'Pick a date', icon: rightIcon });
   } else {
     attachSwipe(wrap, row, task.id, null, { action: 'today', label: 'Today', icon: rightIcon });
   }
