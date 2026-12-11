@@ -2630,6 +2630,39 @@ function updateWorkspaceLayout() {
 }
 desktopWorkspace.addEventListener('change', updateWorkspaceLayout);
 updateWorkspaceLayout();
+
+function playLaunchEntrance() {
+  const installed = navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
+  if (!installed || !mobileLayout.matches || reducedMotion.matches || document.hidden) return;
+  const parts = [
+    [tasksView.querySelector('.header'), '0 -9px', '0 1px', 0, 230],
+    [taskList, '12px 0', '-1px 0', 16, 250],
+    [composer, '0 12px', '0 -2px', 28, 255],
+    [nav, '0 12px', '0 -2px', 28, 255],
+  ];
+  const animations = parts.map(([element, start, overshoot, delay, duration]) => element.animate([
+    { translate: start, opacity: .86, easing: 'cubic-bezier(.2,.82,.27,1)' },
+    { offset: .76, translate: overshoot, opacity: 1, easing: 'ease-out' },
+    { translate: '0 0', opacity: 1 },
+  ], { delay, duration, fill: 'backwards' }));
+
+  const listeners = new AbortController();
+  const options = { capture: true, signal: listeners.signal };
+  function stop() {
+    listeners.abort();
+    for (const animation of animations) animation.cancel();
+  }
+  // Interactions take ownership immediately, including if a user taps Quick Add mid-entrance.
+  for (const event of ['pointerdown', 'keydown', 'focusin', 'visibilitychange']) {
+    document.addEventListener(event, stop, options);
+  }
+  window.addEventListener('pagehide', stop, options);
+  reducedMotion.addEventListener('change', stop, options);
+  mobileLayout.addEventListener('change', stop, options);
+  Promise.allSettled(animations.map(animation => animation.finished)).then(() => listeners.abort());
+}
+
+playLaunchEntrance();
 if (state.settings.ghToken && state.settings.ghGistId) ghFetch();
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('./sw.js').catch(error => console.warn('Offline setup failed:', error));
