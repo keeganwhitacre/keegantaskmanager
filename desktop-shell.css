@@ -66,9 +66,10 @@
 .task-wrap { overflow: hidden; background: var(--bg-surface); }
 .task { position: relative; z-index: 1; align-items: center; min-height: 56px; padding: 14px; }
 .section h2 { font-size: 14px; color: var(--text-2); font-weight: 650; margin: 5px 4px 9px; }
-.task-wrap.leaving { border-width: 0; transition: height .17s cubic-bezier(.2,.7,.3,1) .06s, border-width .16s .06s; }
+.task-wrap.leaving { pointer-events: none; }
 #taskScroll, .task.swipeable { touch-action: pan-y pinch-zoom; }
 #taskScroll { overflow-x: hidden; }
+#taskScroll:has(.task-wrap.leaving) { overflow-anchor: none; }
 .task.moving { transition: transform .20s cubic-bezier(.2,.8,.3,1); }
 .task-title { margin-bottom: 0; font-weight: 600; }
 .task-meta { flex-wrap: nowrap; gap: 6px; overflow: hidden; white-space: nowrap; color: var(--text-2); opacity: .76; font-size: 12px; }
@@ -510,7 +511,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .task.moving, .task-wrap.leaving, .sheet, .sheet.open, .glass-nav-wrap, .nav-btn, .nav-btn svg, .nav-dot { transition: none; }
+  .task.moving, .sheet, .sheet.open, .glass-nav-wrap, .nav-btn, .nav-btn svg, .nav-dot { transition: none; }
 }
 
 .task-title-button:focus-visible, .task-reorder:focus-visible {

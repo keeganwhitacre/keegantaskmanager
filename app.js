@@ -55,7 +55,7 @@ let previousFocus = null;
 let editingOrder = false;
 let initialTaskFields;
 let listTransition;
-let pendingRender;
+const renderedTasks = new WeakMap();
 let batchTitles = [];
 let quickAddDestination = 0;
 let displayedCompletion = false;
@@ -220,23 +220,37 @@ function nextOccurrence(task, today = localISO()) {
 }
 
 function collapseTaskRow(wrap) {
-  if (reducedMotion.matches) return 0;
-  wrap.style.height = wrap.getBoundingClientRect().height + 'px';
+  if (reducedMotion.matches) return false;
+  const height = wrap.getBoundingClientRect().height + 'px';
+  const { borderBottomWidth } = getComputedStyle(wrap);
   wrap.classList.add('leaving');
-  requestAnimationFrame(() => { wrap.style.height = '0px'; });
-  return 240;
+  const collapse = wrap.animate(
+    [{ height, borderBottomWidth }, { height: '0px', borderBottomWidth: '0px' }],
+    { duration: 200, delay: 28, easing: 'cubic-bezier(.22,.72,.26,1)', fill: 'both' },
+  );
+  collapse.onfinish = () => {
+    if (!wrap.isConnected) return;
+    if (wrap.contains(document.activeElement)) {
+      const siblings = [...wrap.parentElement.children];
+      const index = siblings.indexOf(wrap);
+      const next = [...siblings.slice(index + 1), ...siblings.slice(0, index).reverse()]
+        .find(item => !item.classList.contains('leaving'));
+      focusRow(next, { preventScroll: true });
+    }
+    wrap.remove();
+    if (!taskList.querySelector('.leaving')) render(true);
+  };
+  return true;
 }
 
-function persistTasks(message, undo, renderDelay = 0) {
+function persistTasks(message, undo, rowLeaving = false) {
   ghPush();
   saveLocal();
-  clearTimeout(pendingRender);
-  if (renderDelay) pendingRender = setTimeout(render, renderDelay);
-  else render();
+  if (!rowLeaving) render();
   if (message) showToast(message, undo);
 }
 
-function performTaskAction(id, action, renderDelay, value) {
+function performTaskAction(id, action, rowLeaving, value) {
   const index = state.tasks.findIndex(task => task.id === id);
   if (index === -1) return;
   const original = state.tasks[index];
@@ -302,7 +316,7 @@ function performTaskAction(id, action, renderDelay, value) {
     if (next) state.tasks = state.tasks.filter(item => item.id !== next.id
       || Object.keys(item).some(key => JSON.stringify(item[key]) !== JSON.stringify(next[key])));
     persistTasks('Undone');
-  }, renderDelay);
+  }, rowLeaving);
 }
 
 function taskCategory(task) {
@@ -333,6 +347,7 @@ function makeTaskRow(task, today, tomorrow) {
   const wrap = document.createElement('div');
   wrap.className = 'task-wrap';
   wrap.dataset.taskId = task.id;
+  renderedTasks.set(wrap, task);
   const row = document.createElement('div');
   row.className = `task${task.priority === 'hi' ? ' hi' : ''}${task.done ? ' done' : ''}`;
 
@@ -373,12 +388,12 @@ function makeTaskRow(task, today, tomorrow) {
 
   row.querySelector('.task-cb').addEventListener('click', event => {
     if (wrap.classList.contains('leaving')) return;
-    let delay = 0;
+    let rowLeaving = false;
     if (!task.done && event.detail > 0) {
       row.classList.add('done');
-      delay = collapseTaskRow(wrap);
+      rowLeaving = collapseTaskRow(wrap);
     }
-    performTaskAction(task.id, task.done ? 'restore' : 'finish', delay);
+    performTaskAction(task.id, task.done ? 'restore' : 'finish', rowLeaving);
   });
   row.querySelector('.task-move').addEventListener('click', () => performTaskAction(task.id, moveAction));
   row.addEventListener('click', event => {
@@ -531,6 +546,20 @@ function attachSwipe(wrap, row, id, left, right) {
   const scheduleLabel = hasSchedule ? hints[1].querySelector('span') : null;
   let tomorrowThreshold;
 
+  function commitSwipe(action, date) {
+    committed = true;
+    row.classList.add('moving');
+    row.style.transform = `translateX(${distance < 0 ? -100 : 100}%)`;
+    performTaskAction(id, action, collapseTaskRow(wrap), date);
+  }
+
+  function openSwipeDatePicker() {
+    row.classList.add('moving');
+    row.style.transform = '';
+    hints[1].style.opacity = 0;
+    openScheduleSheet(id);
+  }
+
   row.addEventListener('pointerdown', event => {
     if (event.pointerType === 'mouse' || !event.isPrimary || committed || event.target.closest('.task-cb, .task-move, .task-link')) return;
     closeRowGesture();
@@ -591,9 +620,9 @@ function attachSwipe(wrap, row, id, left, right) {
     const tomorrow = scheduling && distance >= tomorrowThreshold;
     if (scheduling && distance >= threshold && !tomorrow && gestureRow !== row) {
       openRowGesture(row, [
-        { label: 'Tomorrow', destination: 1, run: () => performTaskAction(id, 'schedule', 0, calendarDate(1)) },
-        { label: 'Someday', destination: 2, run: () => performTaskAction(id, 'someday') },
-        { label: 'Pick a date', destination: 0, run: () => openScheduleSheet(id) },
+        { label: 'Tomorrow', destination: 1, run: () => commitSwipe('schedule', calendarDate(1)) },
+        { label: 'Someday', destination: 2, run: () => commitSwipe('someday') },
+        { label: 'Pick a date', destination: 0, run: openSwipeDatePicker },
       ], document.documentElement.clientWidth / 2, 0, 'schedule');
     }
     if (gestureRow === row) {
@@ -632,26 +661,18 @@ function attachSwipe(wrap, row, id, left, right) {
     }
     if (!swiping) return;
     if (picked) {
-      row.classList.add('moving');
-      row.style.transform = '';
-      hints.forEach(hint => { if (hint) hint.style.opacity = 0; });
       picked.click();
       return;
     }
     if (gestureRow === row) closeRowGesture();
     const target = !steering && event.type === 'pointerup' && Math.abs(distance) >= threshold
       ? distance < 0 ? left : right : null;
-    row.classList.add('moving');
     if (target?.action === 'schedule' && distance < tomorrowThreshold) {
-      row.style.transform = '';
-      hints[1].style.opacity = 0;
-      openScheduleSheet(id);
+      openSwipeDatePicker();
     } else if (target) {
-      committed = true;
-      row.style.transform = `translateX(${distance < 0 ? -100 : 100}%)`;
-      performTaskAction(id, target.action, collapseTaskRow(wrap),
-        target.action === 'schedule' ? calendarDate(1) : undefined);
+      commitSwipe(target.action, target.action === 'schedule' ? calendarDate(1) : undefined);
     } else {
+      row.classList.add('moving');
       row.style.transform = '';
       hints.forEach(hint => { if (hint) hint.style.opacity = 0; });
     }
@@ -733,8 +754,8 @@ function taskRows() {
   return [...taskList.querySelectorAll('.task-wrap:not(.leaving)')];
 }
 
-function focusRow(row) {
-  (row?.querySelector(editingOrder ? '.task-reorder' : '.task-title-button') || byId('viewTitle')).focus();
+function focusRow(row, options) {
+  (row?.querySelector(editingOrder ? '.task-reorder' : '.task-title-button') || byId('viewTitle')).focus(options);
 }
 
 function replaceTaskList(...nodes) {
@@ -754,8 +775,9 @@ function replaceTaskList(...nodes) {
   else focusRow(row);
 }
 
-function render() {
-  closeRowGesture();
+function render(afterDeparture = false) {
+  afterDeparture = afterDeparture === true;
+  if (!afterDeparture) closeRowGesture();
   const today = localISO();
   const tomorrow = calendarDate(1);
   const query = search.value.trim().toLowerCase();
@@ -778,6 +800,7 @@ function render() {
   const wasCompleted = displayedCompletion;
   displayedCompletion = false;
   if (!tasks.length) {
+    closeRowGesture();
     const empty = document.createElement('div');
     empty.className = 'task-empty';
     empty.textContent = query || (desktopWorkspace.matches && desktopCategory) ? 'No matching tasks.' : {
@@ -805,11 +828,18 @@ function render() {
       empty.append(document.createElement('br'), button);
     }
     replaceTaskList(empty);
-    if (displayedCompletion && !wasCompleted && !reducedMotion.matches) {
+    if ((afterDeparture || (displayedCompletion && !wasCompleted)) && !reducedMotion.matches) {
       empty.animate([{ opacity: 0, transform: 'translateY(4px)' }, { opacity: 1, transform: 'none' }],
         { duration: 200, easing: 'ease-out' });
     }
     return;
+  }
+
+  if (afterDeparture) {
+    const rows = taskRows();
+    // Keep the live row nodes so a second swipe can continue through this render.
+    if (rows.length === tasks.length && rows.every((row, index) => renderedTasks.get(row) === tasks[index])) return;
+    closeRowGesture();
   }
 
   const week = calendarDate(7);
