@@ -370,6 +370,7 @@
     <section id="quickActions" aria-label="Quick actions" inert>
       <button type="button" id="closeQuickActions" aria-label="Close quick actions"></button>
       <div id="quickActionItems"></div>
+      <div id="quickActionChildren" role="group" hidden></div>
     </section>
   </nav>
 
@@ -501,15 +502,26 @@
       <h2 class="sheet-title" id="scheduleTitle">Schedule task</h2>
       <button type="button" id="closeScheduleSheet" class="icon-btn" aria-label="Cancel scheduling"><svg viewBox="0 0 24 24" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
     </div>
+    <p id="scheduleTaskName"></p>
+    <div class="schedule-readout">
+      <strong id="scheduleWeekday"></strong>
+      <span id="scheduleDay"></span>
+    </div>
+    <div id="scheduleRuler" role="slider" tabindex="0" aria-label="Schedule date" aria-valuemin="1">
+      <div id="scheduleTicks" aria-hidden="true"></div>
+    </div>
     <div class="schedule-options">
-      <button type="button" class="sheet-btn" id="scheduleTomorrow">Tomorrow</button>
-      <button type="button" class="sheet-btn" id="scheduleMonday">Next Monday</button>
-      <button type="button" class="sheet-btn" id="scheduleSomeday">Someday</button>
+      <button type="button" class="sheet-btn" data-schedule="tomorrow">Tomorrow</button>
+      <button type="button" class="sheet-btn" data-schedule="monday">Next Monday</button>
+      <button type="button" class="sheet-btn" data-schedule="week">+1 week</button>
     </div>
     <form id="scheduleForm">
-      <label class="sheet-label" for="scheduleDate">Pick a date</label>
-      <input class="input" id="scheduleDate" type="date" required>
+      <details id="scheduleCalendar">
+        <summary>Calendar</summary>
+        <input class="input" id="scheduleDate" type="date" aria-label="Pick a calendar date">
+      </details>
       <button type="submit" class="sheet-btn primary">Schedule</button>
+      <button type="button" class="sheet-btn" id="scheduleSomeday">Someday</button>
     </form>
   </section>
 
@@ -533,7 +545,7 @@
       <button type="button" class="s-chip theme-swatch" data-theme="light" aria-pressed="false">Light</button>
       <button type="button" class="s-chip theme-swatch" data-theme="dark" aria-pressed="false">Dark</button>
     </div>
-  <div class="sheet-label">GitHub Sync</div>
+  <div class="sheet-label" id="gistSettingsLabel" tabindex="-1">GitHub Sync</div>
   <input class="input" id="ghGistId" aria-label="Gist ID" type="text" placeholder="Gist ID" autocapitalize="none" autocorrect="off">
 <input class="input" id="ghToken" aria-label="Personal access token" type="password" placeholder="Personal Access Token" autocomplete="off">
   <button class="sheet-btn primary" id="saveSettingsBtn">Save &amp; Test Connection</button>
