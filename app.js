@@ -1,5 +1,6 @@
 import { KEYS, CAT_LABEL, state, uid, esc, fmtShort, showToast, on, loadLocal, saveLocal, saveSettings } from './state.js';
 import { ghFetch, ghPush, initSync, restingStatus, testGhConnection } from './sync.js';
+import { createWorkspace } from './workspace.js';
 
 const byId = id => document.getElementById(id);
 const viewNames = { finished: 'Finished', today: 'Today', upcoming: 'Upcoming' };
@@ -40,7 +41,7 @@ const titleInput = byId('taskTitleInput');
 const finishIcon = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 4 4L19 6"/></svg>';
 
 let currentView = 'today';
-let desktopCategory = '';
+let desktop;
 let gestureRow;
 let lastTaskScrollTop = 0;
 let hiddenCategories = new Set();
@@ -87,10 +88,10 @@ function todayTasks(today) {
       || (a.due || '9999').localeCompare(b.due || '9999'));
 }
 
-function moveTaskInToday(from, to, after = false) {
+function moveTaskInToday(from, to, after = false, visibleRows = taskList.querySelectorAll('.task-wrap')) {
   if (from === to) return;
   const all = todayTasks(localISO());
-  const visible = [...taskList.querySelectorAll('.task-wrap')].map(row => row.dataset.taskId);
+  const visible = [...visibleRows].map(row => row.dataset.taskId);
   if (!visible.includes(from) || !visible.includes(to)) return;
   const ordered = visible.filter(id => id !== from);
   ordered.splice(ordered.indexOf(to) + Number(after), 0, from);
@@ -253,7 +254,7 @@ function persistTasks(message, undo, rowLeaving = false) {
   if (message) showToast(message, undo);
 }
 
-function performTaskAction(id, action, rowLeaving, value) {
+function changeTask(id, action, value) {
   const index = state.tasks.findIndex(task => task.id === id);
   if (index === -1) return;
   const original = state.tasks[index];
@@ -284,7 +285,7 @@ function performTaskAction(id, action, rowLeaving, value) {
       delete task.completedAt;
     } else {
       task.pinnedToday = action === 'today';
-      if (task.pinnedToday && task.done) {
+      if (task.done && (task.pinnedToday || action === 'schedule' || action === 'someday' || action === 'upcoming')) {
         task.done = false;
         delete task.completedAt;
       }
@@ -302,7 +303,7 @@ function performTaskAction(id, action, rowLeaving, value) {
     restore: 'Task restored', today: 'Moved to Today', upcoming: 'Moved to Upcoming',
     someday: 'Moved to Someday', category: value ? 'Category set to ' + categoryLabels[value] : 'Category cleared',
   }[action] || 'Scheduled for ' + dateLabel(value, localISO(), calendarDate(1));
-  persistTasks(message, () => {
+  return { message, undo: () => {
     const currentIndex = state.tasks.findIndex(item => item.id === id);
     if (action === 'delete' && currentIndex === -1) state.tasks.splice(index, 0, original);
     const current = state.tasks[currentIndex];
@@ -318,8 +319,25 @@ function performTaskAction(id, action, rowLeaving, value) {
     }
     if (next) state.tasks = state.tasks.filter(item => item.id !== next.id
       || Object.keys(item).some(key => JSON.stringify(item[key]) !== JSON.stringify(next[key])));
+  } };
+}
+
+function performTaskAction(id, action, rowLeaving, value) {
+  performTaskActions([id], action, value, rowLeaving);
+}
+
+function performTaskActions(ids, action, value, rowLeaving) {
+  const changes = ids.map(id => changeTask(id, action, value)).filter(Boolean);
+  if (!changes.length) return false;
+  const message = changes.length === 1 ? changes[0].message : {
+    delete: 'Tasks deleted', finish: 'Tasks finished', restore: 'Tasks restored', today: 'Moved to Today',
+    upcoming: 'Moved to Upcoming', someday: 'Moved to Someday', category: 'Categories updated',
+  }[action] || changes[0].message;
+  persistTasks(changes.length === 1 ? message : `${message} · ${changes.length} tasks`, () => {
+    for (const change of changes.reverse()) change.undo();
     persistTasks('Undone');
   }, rowLeaving);
+  return true;
 }
 
 function taskCategory(task) {
@@ -346,7 +364,7 @@ function categoryButton(key, label, className) {
   return button;
 }
 
-function makeTaskRow(task, today, tomorrow) {
+function makeTaskRow(task, today, tomorrow, view = currentView, onDesktop = false) {
   const wrap = document.createElement('div');
   wrap.className = 'task-wrap';
   wrap.dataset.taskId = task.id;
@@ -359,11 +377,11 @@ function makeTaskRow(task, today, tomorrow) {
     ? `<span class="cat" data-category="${category}">${categoryLabels[category]}</span>` : '';
   const dueStatus = task.due < today ? 'overdue' : task.due === today ? 'today' : '';
   const due = task.due ? `<span class="due ${dueStatus}">Due ${esc(dateLabel(task.due, today, tomorrow))}</span>` : '';
-  const scheduled = currentView === 'upcoming' && task.scheduledFor
-    ? `<span>Scheduled ${esc(dateLabel(task.scheduledFor, today, tomorrow))}</span>` : '';
+  const scheduled = view === 'upcoming' && task.scheduledFor
+    ? `<span class="scheduled-label">Scheduled ${esc(dateLabel(task.scheduledFor, today, tomorrow))}</span>` : '';
   const repeat = task.recur ? '<span class="task-repeat" aria-label="Repeating task" title="Repeating task">↻</span>' : '';
   const title = task.title || task.text || 'Untitled task';
-  const moveAction = currentView === 'today' ? 'upcoming' : 'today';
+  const moveAction = view === 'today' ? 'upcoming' : 'today';
 
   row.innerHTML = `
     <button type="button" class="task-cb" aria-label="${task.done ? 'Restore task' : 'Finish task'}"></button>
@@ -371,8 +389,8 @@ function makeTaskRow(task, today, tomorrow) {
       <div class="task-title"><button type="button" class="task-title-button">${esc(title)}</button></div>
       <div class="task-meta${scheduled ? ' has-scheduled-date' : ''}">${due}${scheduled}${repeat}${categoryBadge}</div>
     </div>
-    <button class="task-move" type="button">Move to ${viewNames[moveAction]} <span class="desktop-only" aria-hidden="true">→</span></button>
-    ${editingOrder ? '<button class="task-reorder" type="button" title="Drag or use arrow keys"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 8h12M6 12h12M6 16h12"/></svg></button>' : ''}`;
+    ${onDesktop ? '' : `<button class="task-move" type="button">Move to ${viewNames[moveAction]} <span class="desktop-only" aria-hidden="true">→</span></button>`}
+    ${editingOrder && !onDesktop ? '<button class="task-reorder" type="button" title="Drag or use arrow keys"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 8h12M6 12h12M6 16h12"/></svg></button>' : ''}`;
 
   const url = normalizeTaskLink(task.link);
   if (url) {
@@ -387,6 +405,11 @@ function makeTaskRow(task, today, tomorrow) {
     }
     link.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 5h6v6m0-6-8 8m6 0v5a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1h5"/></svg>';
     row.insertBefore(link, row.querySelector('.task-move'));
+  }
+
+  if (onDesktop) {
+    wrap.append(row);
+    return wrap;
   }
 
   row.querySelector('.task-cb').addEventListener('click', event => {
@@ -801,26 +824,6 @@ function attachSwipe(wrap, row, id, left, right) {
   }, true);
 }
 
-function matchesDesktopCategory(task) {
-  return !desktopWorkspace.matches || !desktopCategory || taskCategory(task) === desktopCategory;
-}
-
-function updateDesktopSidebar(today) {
-  if (!desktopWorkspace.matches) return;
-  const counts = { today: 0, upcoming: 0, finished: 0 };
-  for (const task of state.tasks) {
-    if (!matchesDesktopCategory(task)) continue;
-    const view = taskView(task, today);
-    if (view !== 'today' || !hiddenCategories.has(taskCategory(task))) counts[view]++;
-  }
-  for (const button of nav.querySelectorAll('.nav-btn')) {
-    button.querySelector('.nav-count').textContent = counts[button.dataset.view];
-  }
-  for (const button of byId('desktopCategories').querySelectorAll('button')) {
-    button.setAttribute('aria-pressed', desktopCategory === button.dataset.key);
-  }
-}
-
 function updateFilters() {
   const names = [...hiddenCategories].map(key => categoryLabels[key]).filter(Boolean);
   byId('filterSummary').hidden = currentView !== 'today' || !names.length;
@@ -838,15 +841,6 @@ function saveFilters() {
 }
 
 function buildCategoryFilters() {
-  for (const [key, label] of Object.entries(categoryLabels)) {
-    const button = categoryButton(key, label, 'desktop-category');
-    button.addEventListener('click', () => {
-      desktopCategory = desktopCategory === key ? '' : key;
-      taskScroll.scrollTop = 0;
-      render();
-    });
-    byId('desktopCategories').append(button);
-  }
   filterRow.replaceChildren(...Object.entries(categoryLabels).map(([key, label]) => {
     const button = categoryButton(key, label, 'chip');
     button.addEventListener('click', () => {
@@ -893,9 +887,13 @@ function render(afterDeparture = false) {
   const today = localISO();
   const tomorrow = calendarDate(1);
   const query = search.value.trim().toLowerCase();
+  if (desktopWorkspace.matches && desktop) {
+    desktop.render(today, tomorrow, query);
+    return;
+  }
   const currentTasks = currentView === 'today' ? todayTasks(today)
     : state.tasks.filter(task => taskView(task, today) === currentView);
-  const tasks = currentTasks.filter(matchesDesktopCategory)
+  const tasks = currentTasks
     .filter(task => currentView !== 'today' || !hiddenCategories.has(taskCategory(task)))
     .filter(task => !query || [task.title || task.text, task.note, task.link, categoryLabels[taskCategory(task)], ...(task.categories || []).map(key => CAT_LABEL[key])]
       .join(' ').toLowerCase().includes(query));
@@ -905,8 +903,6 @@ function render(afterDeparture = false) {
     tasks.sort((a, b) => (upcomingDate(a) || '9999').localeCompare(upcomingDate(b) || '9999'));
   }
 
-  updateDesktopSidebar(today);
-  byId('desktopTaskCount').textContent = tasks.length + (tasks.length === 1 ? ' task' : ' tasks');
   byId('reorderBtn').hidden = currentView !== 'today' || (tasks.length < 2 && !editingOrder);
   updateFilters();
   const wasCompleted = displayedCompletion;
@@ -916,7 +912,7 @@ function render(afterDeparture = false) {
     swipeArrivals.clear();
     const empty = document.createElement('div');
     empty.className = 'task-empty';
-    empty.textContent = query || (desktopWorkspace.matches && desktopCategory) ? 'No matching tasks.' : {
+    empty.textContent = query ? 'No matching tasks.' : {
       today: hiddenCategories.size ? 'No visible tasks for today.' : 'Nothing on your list today.',
       upcoming: 'Nothing set aside yet.', finished: 'Finished tasks will show up here.',
     }[currentView];
@@ -1007,7 +1003,7 @@ function switchView(view, swipeOffset = 0) {
   if (view !== 'today') closeBatchPreview();
   setReorderMode(false);
   tasksView.dataset.view = view;
-  byId('viewTitle').textContent = viewNames[view];
+  byId('viewTitle').textContent = desktopWorkspace.matches ? 'Tasks' : viewNames[view];
   taskScroll.scrollTop = 0;
   lastTaskScrollTop = 0;
   nav.classList.remove('nav-scrolled-away');
@@ -1047,33 +1043,40 @@ function openCategorySheet(id) {
     button.setAttribute('aria-pressed', active);
     button.addEventListener('click', () => {
       closeSheet();
-      if (!active) performTaskAction(id, 'category', 0, key);
+      if (!active || desktopWorkspace.matches) {
+        if (desktopWorkspace.matches) desktop.chooseCategory(id, key);
+        else performTaskAction(id, 'category', 0, key);
+      }
     });
     return button;
   }));
   openSheet('categorySheet', 'closeCategorySheet');
 }
 
-function openScheduleSheet(id) {
-  const task = state.tasks.find(item => item.id === id && !item.done);
+function openScheduleSheet(id, ids = [id]) {
+  const task = state.tasks.find(item => item.id === id && (!item.done || desktopWorkspace.matches));
   if (!task) return;
   const form = byId('scheduleForm');
   form.dataset.taskId = id;
   byId('scheduleTaskName').textContent = task.title || task.text || 'Untitled task';
   byId('scheduleCalendar').open = false;
-  scheduleCurrentDestination = currentScheduleDestination(task);
+  scheduleCurrentDestination = ids.length === 1 ? currentScheduleDestination(task) : '';
   const shownDates = new Set([scheduleCurrentDestination]);
   const presets = schedulePresets();
   for (const button of schedulePresetButtons) {
-    const date = calendarDate(presets[button.dataset.schedule]);
-    button.hidden = shownDates.has(date);
-    shownDates.add(date);
+    const offset = presets[button.dataset.schedule];
+    const date = offset ? calendarDate(offset) : '';
+    button.hidden = !date || shownDates.has(date);
+    if (date) shownDates.add(date);
   }
   byId('scheduleSomeday').hidden = scheduleCurrentDestination === 'someday';
   const currentDate = upcomingDate(task);
   scheduleLimit = Math.max(3650, scheduleOffset(currentDate) || 1);
+  scheduleAnchors = Object.values(presets);
   scheduleDrag = null;
+  scheduleDigits = '';
   paintSchedule(scheduleOffset(currentDate) || 1);
+  if (desktopWorkspace.matches && desktop.showSchedule(id, ids)) return;
   openSheet('scheduleSheet', 'closeScheduleSheet');
 }
 
@@ -1092,6 +1095,9 @@ let scheduleSelected;
 let scheduleCurrentDestination;
 let scheduleLimit = 3650;
 let scheduleDrag;
+let scheduleDigits = '';
+let scheduleDigitTime = 0;
+let scheduleAnchors = [];
 scheduleTrack.append(...scheduleTicks);
 
 function scheduleOffset(date) {
@@ -1099,14 +1105,21 @@ function scheduleOffset(date) {
 }
 
 function schedulePresets() {
-  return { tomorrow: 1, monday: (8 - new Date().getDay()) % 7 || 7, week: 7 };
+  const now = new Date();
+  const presets = { tomorrow: 1, monday: (8 - now.getDay()) % 7 || 7, week: 7 };
+  if (desktopWorkspace.matches) {
+    const monthEnd = new Date(now.getFullYear(), now.getMonth() + 2, 0).getDate();
+    const nextMonth = new Date(now.getFullYear(), now.getMonth() + 1, Math.min(now.getDate(), monthEnd));
+    presets.month = scheduleOffset(localISO(nextMonth));
+  }
+  return presets;
 }
 
 function paintSchedule(position) {
   position = Math.max(1, Math.min(scheduleLimit, position));
   const selected = Math.round(position);
   const offset = position - selected;
-  const nearPreset = Object.values(schedulePresets()).includes(selected) && Math.abs(offset) < .24;
+  const nearPreset = scheduleAnchors.includes(selected) && Math.abs(offset) < .24;
   // Compress a short stretch around each preset so the ticks linger there.
   scheduleTrack.style.transform = `translateX(${-(nearPreset ? offset * (.5 + Math.abs(offset) / .48) : offset) * scheduleStep}px)`;
   const iso = calendarDate(selected);
@@ -1164,8 +1177,14 @@ scheduleRuler.addEventListener('pointerup', event => {
   } else {
     paintSchedule(scheduleSelected);
   }
-  if (scheduleSelected !== origin) saveSchedule(calendarDate(scheduleSelected));
+  if (scheduleSelected !== origin && !scheduleRuler.closest('.workspace-inline')) saveSchedule(calendarDate(scheduleSelected));
 });
+scheduleRuler.addEventListener('wheel', event => {
+  const delta = event.deltaY || event.deltaX;
+  if (!scheduleRuler.closest('.workspace-inline') || !delta || event.ctrlKey || event.metaKey) return;
+  event.preventDefault();
+  paintSchedule(scheduleSelected + Math.sign(delta) * (event.shiftKey ? 7 : 1));
+}, { passive: false });
 for (const type of ['pointercancel', 'lostpointercapture']) {
   scheduleRuler.addEventListener(type, event => {
     if (scheduleDrag?.id !== event.pointerId) return;
@@ -1175,6 +1194,14 @@ for (const type of ['pointercancel', 'lostpointercapture']) {
   });
 }
 scheduleRuler.addEventListener('keydown', event => {
+  if (scheduleRuler.closest('.workspace-inline') && /^\d$/.test(event.key) && !event.ctrlKey && !event.metaKey && !event.altKey) {
+    event.preventDefault();
+    scheduleDigits = (event.timeStamp - scheduleDigitTime < 650 ? scheduleDigits : '') + event.key;
+    scheduleDigitTime = event.timeStamp;
+    paintSchedule(Number(scheduleDigits));
+    return;
+  }
+  scheduleDigits = '';
   const step = { ArrowLeft: -1, ArrowDown: -1, ArrowRight: 1, ArrowUp: 1, PageDown: -7, PageUp: 7 }[event.key];
   if (!step && !['Home', 'End', 'Enter'].includes(event.key)) return;
   event.preventDefault();
@@ -1183,6 +1210,7 @@ scheduleRuler.addEventListener('keydown', event => {
 });
 
 function saveSchedule(date) {
+  if (desktopWorkspace.matches && desktop.finishSchedule(date)) return;
   const id = byId('scheduleForm').dataset.taskId;
   const task = state.tasks.find(item => item.id === id && !item.done);
   if (task && currentScheduleDestination(task) === (date || 'someday')) return;
@@ -1195,6 +1223,7 @@ function saveSchedule(date) {
 }
 
 function openSheet(id, focusId) {
+  desktop?.closeSchedule(false);
   closeRowGesture();
   setQuickActions(false, false);
   setDestinationPicker(false);
@@ -1211,7 +1240,7 @@ function openSheet(id, focusId) {
 }
 
 function closeSheet() {
-  if (!openedSheet) return;
+  if (!openedSheet) { desktop?.closeSchedule(); return; }
   if (openedSheet.contains(document.activeElement)) document.activeElement.blur();
   openedSheet.classList.remove('open', 'dragging');
   openedSheet.style.transform = '';
@@ -1247,9 +1276,10 @@ function openTaskEditor(task, focusTitle = false) {
     : quickAddDestination ? 'Add to ' + quickAddDestinations[quickAddDestination] : 'Add Task';
   byId('deleteTaskBtn').hidden = !task;
   const mobileMove = byId('mobileMoveBtn');
-  mobileMove.hidden = !task;
-  mobileMove.textContent = currentView === 'today' ? 'Schedule…' : 'Move to Today';
-  byId('rescheduleBtn').hidden = !task || currentView !== 'upcoming';
+  const view = task && desktopWorkspace.matches ? taskView(task, localISO()) : currentView;
+  mobileMove.hidden = !task || desktopWorkspace.matches;
+  mobileMove.textContent = view === 'today' ? 'Schedule…' : 'Move to Today';
+  byId('rescheduleBtn').hidden = !task || (desktopWorkspace.matches ? false : view !== 'upcoming');
   titleInput.value = task ? task.title || task.text || '' : quickAdd.value;
   byId('taskDueInput').value = task?.due || '';
   byId('taskNoteInput').value = task?.note || '';
@@ -1899,6 +1929,13 @@ document.addEventListener('keydown', event => {
   if (event.defaultPrevented || event.isComposing) return;
   const key = event.key;
   const command = (event.metaKey || event.ctrlKey) && !event.altKey;
+  if (!openedSheet && desktopWorkspace.matches && desktop) {
+    if (!desktop.handleKey(event) && key === 'Escape' && search.value) {
+      event.preventDefault();
+      setSearchOpen(false);
+    }
+    return;
+  }
   if (key === 'Escape' && handleEscape(event.target)) { event.preventDefault(); return; }
 
   if (openedSheet) {
@@ -2461,7 +2498,6 @@ for (const id of ['overlay', 'closeAddSheet', 'closeScheduleSheet', 'closeCatego
 for (const id of ['settingsBtn', 'dockSettingsBtn']) byId(id).addEventListener('click', () => openSettings());
 byId('reorderBtn').addEventListener('click', toggleReorder);
 byId('filterBtn').addEventListener('click', () => toggleCategoryFilter());
-byId('dockShortcutsBtn').addEventListener('click', () => openSheet('shortcutsSheet', 'closeShortcutsSheet'));
 byId('keyboardShortcutsBtn').addEventListener('click', () => {
   closeSheet();
   openSheet('shortcutsSheet', 'closeShortcutsSheet');
@@ -2502,6 +2538,22 @@ byId('saveSettingsBtn').addEventListener('click', async () => {
   byId('ghStatusText').textContent = connected ? 'Connected' : 'Connection failed · check credentials';
   if (connected) ghFetch();
 });
+function tasksForBoard(today, category, query) {
+  const buckets = { today: [], upcoming: [], finished: [] };
+  const todayOrder = new Map(todayTasks(today).map((task, index) => [task.id, index]));
+  for (const task of state.tasks) {
+    const key = taskCategory(task);
+    if (category && category !== key) continue;
+    if (query && ![task.title || task.text, task.note, task.link, categoryLabels[key]]
+      .join(' ').toLowerCase().includes(query)) continue;
+    buckets[taskView(task, today)].push(task);
+  }
+  buckets.today.sort((a, b) => todayOrder.get(a.id) - todayOrder.get(b.id));
+  buckets.upcoming.sort((a, b) => (upcomingDate(a) || '9999').localeCompare(upcomingDate(b) || '9999'));
+  buckets.finished.sort((a, b) => (b.completedAt || '').localeCompare(a.completedAt || ''));
+  return buckets;
+}
+
 on('data-pulled', render);
 let renderedDay = localISO();
 function refreshCalendar() {
@@ -2512,14 +2564,46 @@ function refreshCalendar() {
   render();
 }
 document.addEventListener('visibilitychange', refreshCalendar);
+let lastDesktopFocusSync = 0;
+window.addEventListener('focus', () => {
+  if (!desktopWorkspace.matches) return;
+  refreshCalendar();
+  if (state.settings.ghToken && state.settings.ghGistId && Date.now() - lastDesktopFocusSync > 5000) {
+    lastDesktopFocusSync = Date.now();
+    ghFetch();
+  }
+});
 setInterval(refreshCalendar, 30_000);
+setInterval(() => {
+  if (desktopWorkspace.matches && !document.hidden && state.settings.ghToken && state.settings.ghGistId) ghFetch();
+}, 45_000);
 
 loadLocal();
 initSync();
 applyTheme(document.documentElement.dataset.theme);
 buildCategoryFilters();
-desktopWorkspace.addEventListener('change', render);
-switchView('today');
+desktop = createWorkspace({
+  today: localISO, date: calendarDate, tasksForBoard, upcomingDate, taskView, categoryLabels,
+  reduced: reducedMotion, render, search, quickAdd,
+  clearSearch: () => setSearchOpen(false),
+  shortcutsEnabled: () => shortcutKeysEnabled,
+  getTask: id => state.tasks.find(task => task.id === id),
+  makeRow: (task, today, tomorrow, view) => makeTaskRow(task, today, tomorrow, view, true),
+  reorder: moveTaskInToday,
+  perform: performTaskActions, schedule: openScheduleSheet, scheduleDestination: currentScheduleDestination,
+  edit: openTaskEditor, category: openCategorySheet, priority: togglePriority, undo: undoLastAction,
+  sync: () => byId('refreshBtn').click(), settings: openSettings, toast: showToast,
+  shortcuts: () => openSheet('shortcutsSheet', 'closeShortcutsSheet'),
+});
+let lastMobileView = currentView;
+function updateWorkspaceLayout() {
+  if (desktopWorkspace.matches) lastMobileView = currentView;
+  desktop.setActive(desktopWorkspace.matches);
+  document.documentElement.classList.toggle('desktop-workspace', desktopWorkspace.matches);
+  switchView(desktopWorkspace.matches ? 'today' : lastMobileView);
+}
+desktopWorkspace.addEventListener('change', updateWorkspaceLayout);
+updateWorkspaceLayout();
 if (state.settings.ghToken && state.settings.ghGistId) ghFetch();
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('./sw.js').catch(error => console.warn('Offline setup failed:', error));
