@@ -744,22 +744,27 @@
   color: var(--destination-ink); background: var(--destination-fill);
 }
 
-#rowGestureShade { position: fixed; inset: 0; z-index: 128; background: rgba(0,0,0,.21); }
+#rowGestureShade {
+  position: fixed; inset: 0; z-index: 128; background: rgba(0,0,0,.12);
+  -webkit-backdrop-filter: blur(3px); backdrop-filter: blur(3px);
+}
+[data-theme="dark"] #rowGestureShade { background: rgba(0,0,0,.23); }
 #rowGestureMenu {
   position: fixed; z-index: 129; display: grid; isolation: isolate;
-  color: var(--text-1); background: rgba(248,249,253,.83);
+  color: var(--text-1);
+}
+#rowGestureMenu[data-kind="schedule"] {
+  background: rgba(248,249,253,.83);
   border: 1px solid rgba(255,255,255,.77);
   backdrop-filter: blur(24px) saturate(155%);
   -webkit-backdrop-filter: blur(24px) saturate(155%);
   box-shadow: 0 12px 26px -11px rgba(0,0,0,.28), inset 0 1px 0 rgba(255,255,255,.38);
-}
-[data-theme="dark"] #rowGestureMenu {
-  background: rgba(30,31,35,.79); border-color: rgba(255,255,255,.13);
-  box-shadow: 0 14px 30px -10px rgba(0,0,0,.52), inset 0 1px 0 rgba(255,255,255,.05);
-}
-#rowGestureMenu[data-kind="schedule"] {
   width: min(320px, calc(100vw - 16px)); grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 5px; padding: 5px; border-radius: 99px;
+}
+[data-theme="dark"] #rowGestureMenu[data-kind="schedule"] {
+  background: rgba(30,31,35,.79); border-color: rgba(255,255,255,.13);
+  box-shadow: 0 14px 30px -10px rgba(0,0,0,.52), inset 0 1px 0 rgba(255,255,255,.05);
 }
 #rowGestureMenu[data-kind="schedule"] button {
   min-height: 38px; border-radius: 99px; padding: 0 6px;
@@ -771,9 +776,17 @@
   box-shadow: inset 0 0 0 1px currentColor;
 }
 #rowGestureMenu[data-kind="hold"] {
-  width: min(264px, calc(100vw - 16px));
-  grid-template-columns: repeat(3, minmax(0, 1fr)); grid-template-rows: 63px 63px;
-  padding: 11px 8px 9px; border-radius: 30px;
+  width: min(220px, calc(100vw - 16px));
+  grid-template-columns: repeat(3, minmax(0, 1fr)); grid-template-rows: 65px 64px;
+  padding: 5px 6px 4px;
+  --hold-surface: rgba(252,253,255,.94);
+  --hold-edge: rgba(255,255,255,.78);
+  --hold-anchor: rgba(252,253,255,.54);
+}
+[data-theme="dark"] #rowGestureMenu[data-kind="hold"] {
+  --hold-surface: rgba(45,48,55,.94);
+  --hold-edge: rgba(255,255,255,.18);
+  --hold-anchor: rgba(35,38,46,.50);
 }
 #rowGestureMenu[data-kind="hold"] button:first-child { grid-area: 1 / 2; }
 #rowGestureMenu[data-kind="hold"] button:nth-child(2) { grid-area: 2 / 1; }
@@ -787,30 +800,34 @@
 #rowGestureMenu button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .row-gesture-icon {
   display: grid; place-items: center; width: 42px; height: 42px; border-radius: 50%;
-  border: 1px solid var(--border-md); background: var(--bg-surface);
-  transition: transform .16s ease-out, background-color .13s ease, border-color .13s ease;
+  border: 1px solid var(--hold-edge); background: var(--hold-surface);
+  box-shadow: 0 5px 16px -4px rgba(0,0,0,.37);
+  transition: transform .16s ease-out, background-color .13s ease, border-color .13s ease, box-shadow .13s ease;
 }
-[data-theme="dark"] .row-gesture-icon { background: #2e3036; }
+#rowGestureMenu[data-kind="hold"] button > span:last-child {
+  padding: 1px 7px; border-radius: 99px; line-height: 15px;
+  background: var(--hold-surface); border: 1px solid var(--hold-edge);
+  box-shadow: 0 2px 8px rgba(0,0,0,.12);
+}
 .row-gesture-icon svg {
   fill: none; stroke: currentColor; stroke-width: 1.8;
   stroke-linecap: round; stroke-linejoin: round; width: 18px; height: 18px;
 }
 .row-gesture-hub {
-  grid-area: 2 / 2; align-self: start; justify-self: center; position: relative;
-  display: grid; place-items: center; width: 42px; height: 42px; margin-top: 4px;
-  border-radius: 50%; border: 1px solid var(--border-md);
-  background: var(--bg-input); color: var(--text-2); pointer-events: none;
-}
-.row-gesture-hub::before {
-  content: ''; position: absolute; z-index: -1; top: 50%; left: 50%; width: 132px;
-  border-top: 1px dashed var(--border-md); transform: translateX(-50%);
+  grid-area: 2 / 2; align-self: start; justify-self: center;
+  display: grid; place-items: center; width: 32px; height: 32px; margin-top: 8px;
+  border-radius: 50%; border: 1px solid var(--hold-edge);
+  background: var(--hold-anchor); color: var(--text-1); pointer-events: none;
 }
 .row-gesture-hub::after {
-  content: ''; width: 13px; height: 13px; border-radius: 50%; border: 1.5px solid currentColor;
+  content: ''; width: 10px; height: 10px; border-radius: 50%; border: 1.5px solid currentColor;
 }
-#rowGestureMenu[data-kind="hold"] button.gesture-target { color: var(--accent); }
+#rowGestureMenu[data-kind="hold"] button.gesture-target {
+  color: #fff; --hold-surface: #146bc9; --hold-edge: #146bc9;
+}
 #rowGestureMenu[data-kind="hold"] button.gesture-target .row-gesture-icon {
-  border-color: currentColor; background: var(--accent-faded); transform: scale(1.1);
+  box-shadow: 0 0 0 4px rgba(28,128,238,.23), 0 5px 14px rgba(11,102,203,.28);
+  transform: scale(1.08);
 }
 @media (pointer: coarse) {
   .task.swipeable { -webkit-touch-callout: none; }
