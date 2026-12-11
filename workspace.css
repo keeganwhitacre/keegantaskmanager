@@ -160,7 +160,7 @@
   padding: clamp(15px, 1.45vw, 26px);
   border-radius: clamp(21px, 2vw, 32px);
   background: var(--column-surface);
-  box-shadow: inset 0 0 0 1px var(--board-stroke), inset 0 1px 0 var(--column-sheen);
+  box-shadow: var(--shadow-card), inset 0 0 0 1px var(--board-stroke), inset 0 1px 0 var(--column-sheen);
 }
 .workspace-column[data-column="today"] {
   background: color-mix(in srgb, var(--board-glass) 42%, transparent);
@@ -200,13 +200,12 @@
 .workspace-group { margin-bottom: 16px; border-radius: 15px; }
 .workspace-group h3 { margin: 2px 1px 7px; font-size: 13px; font-weight: 700; color: var(--board-muted); }
 .workspace-group.workspace-tomorrow h3 { color: var(--board-amber); }
-.workspace-group > div { border-radius: 20px; border-color: var(--board-stroke); box-shadow: 0 8px 20px -15px #0005; }
-.workspace-column[data-column="today"] .workspace-group > div { box-shadow: 0 10px 24px -17px #0005, inset 0 1px 0 var(--board-glass); }
-.workspace-column[data-column="finished"] .workspace-group > div { background: var(--board-glass); box-shadow: none; }
+.workspace-group > div { border-radius: 20px; border-color: var(--board-stroke); }
+.workspace-column[data-column="finished"] .workspace-group > div { background: var(--board-glass); }
 .workspace-column[data-column="finished"] .task { background: transparent; color: var(--board-muted); }
 .workspace-column[data-column="finished"] .task-title { text-decoration: none; color: var(--board-muted); }
 .workspace-column[data-column="finished"] .task-cb { border-color: #549a72; background: #549a72; }
-.workspace-group .task-wrap { border-color: var(--board-stroke); overflow: visible; background: transparent; }
+.workspace-group .task-wrap { overflow: visible; background: transparent; }
 .workspace-group .task, .workspace-ghost {
   min-height: 52px;
   padding: 9px 12px;
@@ -217,7 +216,8 @@
 .workspace-group .task-cb, .workspace-ghost .task-cb { width: 18px; height: 18px; flex: 0 0 18px; border-width: 1.5px; }
 .workspace-group .task-title, .workspace-ghost .task-title { font-size: 14px; font-weight: 570; }
 .workspace-column[data-column="today"] .task-title { font-size: 16px; font-weight: 610; }
-.workspace-group .task-meta { font-size: 12px; opacity: .93; }
+.workspace-group .task-meta { font-size: 12px; }
+.workspace-group .task-meta:not(:has(.cat)) { opacity: .93; }
 .workspace-compact .workspace-group .task { min-height: 44px; padding-block: 5px; }
 .workspace-compact .workspace-group .task-meta { font-size: 11px; }
 .workspace-group .scheduled-label,
@@ -277,7 +277,7 @@
   position: absolute; z-index: 3; inset: auto clamp(10px, 1.3vw, 22px) clamp(10px, 1.3vw, 22px);
   display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 6px; padding: 7px;
   border: 1px solid var(--destination-glass-rim); border-radius: 24px;
-  background: var(--destination-glass); box-shadow: 0 10px 23px -14px var(--destination-glass-shadow);
+  background: var(--destination-glass); box-shadow: var(--shadow-floating), var(--glass-highlight);
   backdrop-filter: blur(15px) saturate(140%); -webkit-backdrop-filter: blur(15px) saturate(140%);
   opacity: 0; pointer-events: none; transform: translateY(6px);
   transition: opacity .15s ease, transform .22s var(--workspace-ease);
@@ -306,7 +306,7 @@
   pointer-events: none;
   border: 1px solid var(--board-stroke);
   border-radius: 19px;
-  box-shadow: 0 14px 28px -9px #0004, inset 0 1px 0 var(--column-sheen);
+  box-shadow: var(--shadow-floating), var(--glass-highlight);
   user-select: none;
   will-change: transform;
 }
@@ -422,7 +422,6 @@
   border: 1px solid var(--board-stroke);
   border-radius: 100px;
   background: var(--board-glass);
-  box-shadow: 0 11px 30px -19px #0005, inset 0 1px 0 var(--column-sheen);
   backdrop-filter: blur(18px);
 }
 .desktop-workspace #tasksView:has(.workspace-completed-collapsed) #quickAddWrap {
