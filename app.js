@@ -2054,9 +2054,11 @@ function quickDestinationLabel(schedule) {
 }
 
 function updateQuickAddPreview() {
-  const { title, schedule, category, high } = parseQuickAdd(quickAdd.value);
+  const directives = parseQuickAdd(quickAdd.value);
+  const { title, schedule, category, high } = desktopWorkspace.matches && desktop
+    ? { ...desktop.captureOptions(), ...directives } : directives;
   quickAddSubmit.hidden = !title;
-  const visible = title && (schedule || category || high);
+  const visible = title && (directives.schedule || directives.category || high);
   quickAddPreview.hidden = !visible;
   if (!visible) return;
   const heading = document.createElement('strong');
@@ -2401,8 +2403,10 @@ byId('cancelBatchBtn').addEventListener('click', () => {
 });
 byId('confirmBatchBtn').addEventListener('click', () => {
   if (!batchTitles.length) return;
-  const destination = quickAddDestinations[quickAddDestination];
-  const batch = batchTitles.map(title => newQuickTask(title));
+  const capture = desktopWorkspace.matches ? desktop.captureOptions() : {};
+  const destination = quickDestinationLabel(capture.schedule);
+  const batch = batchTitles.map(title => newQuickTask(title, capture));
+  if (desktopWorkspace.matches) desktop.resetCapture();
   setQuickAddDestination(0);
   setDestinationPicker(false);
   state.tasks = [...batch, ...state.tasks];
@@ -2439,17 +2443,38 @@ function clearQuickAdd() {
 }
 
 quickAdd.addEventListener('input', updateQuickAddPreview);
+let keepDesktopCapture = false;
+quickAdd.addEventListener('keydown', event => {
+  if (!desktopWorkspace.matches || event.key !== 'Enter' || !event.shiftKey || event.isComposing) return;
+  event.preventDefault();
+  keepDesktopCapture = true;
+  quickAdd.form.requestSubmit();
+  keepDesktopCapture = false;
+});
 quickAddSubmit.addEventListener('pointerdown', event => {
   if (document.activeElement === quickAdd) event.preventDefault();
 });
 byId('quickAddForm').addEventListener('submit', event => {
   event.preventDefault();
-  const capture = parseQuickAdd(quickAdd.value);
+  const parsed = parseQuickAdd(quickAdd.value);
+  const onDesktop = desktopWorkspace.matches;
+  const capture = onDesktop ? { ...desktop.captureOptions(), ...parsed } : parsed;
   if (!capture.title) return;
   const destination = quickDestinationLabel(capture.schedule);
   const task = newQuickTask(capture.title, capture);
   state.tasks.unshift(task);
   clearQuickAdd();
+  if (onDesktop) {
+    if (keepDesktopCapture) quickAdd.focus({ preventScroll: true });
+    else {
+      desktop.resetCapture();
+      if (quickAdd.form.contains(document.activeElement)) document.activeElement.blur();
+    }
+    persistTasks();
+    byId('quickAddStatus').textContent = 'Added ' + capture.title + ' to ' + destination;
+    showToast('Added to ' + destination);
+    return;
+  }
   const touch = !matchMedia('(pointer: fine)').matches;
   if (document.activeElement !== quickAdd) quickAdd.focus({ preventScroll: true });
   persistTasks();
@@ -2585,6 +2610,7 @@ buildCategoryFilters();
 desktop = createWorkspace({
   today: localISO, date: calendarDate, tasksForBoard, upcomingDate, taskView, categoryLabels,
   reduced: reducedMotion, render, search, quickAdd,
+  previewCapture: updateQuickAddPreview,
   clearSearch: () => setSearchOpen(false),
   shortcutsEnabled: () => shortcutKeysEnabled,
   getTask: id => state.tasks.find(task => task.id === id),

@@ -40,12 +40,46 @@ export function createWorkspace(api) {
   tools.setAttribute('aria-controls', actions.id);
   const header = document.querySelector('#tasksView > .header');
   header.append(categories, tools, actions);
+  const searchButton = button('Open task search (/)', 'workspace-search-toggle');
+  searchButton.setAttribute('aria-label', 'Open task search');
+  searchButton.title = 'Search (/)';
+  searchButton.replaceChildren(header.querySelector('.desktop-search-icon'));
+  api.search.before(searchButton);
+  searchButton.addEventListener('click', () => api.search.focus());
+  const captureControls = document.createElement('div');
+  captureControls.className = 'workspace-capture-controls';
+  const [captureDestination, captureCategory] = [
+    ['Destination', [['today', 'Today'], ['tomorrow', 'Tomorrow'], ['someday', 'Someday']]],
+    ['Category', [['', 'Category'], ...Object.entries(api.categoryLabels)]],
+  ].map(([label, choices]) => {
+    const select = document.createElement('select');
+    select.setAttribute('aria-label', label);
+    for (const [value, name] of choices) select.add(new Option(name, value));
+    captureControls.append(select);
+    return select;
+  });
+  const captureForm = api.quickAdd.form;
+  captureForm.insertBefore(captureControls, captureForm.querySelector('[type="submit"]'));
+  const captureWrap = captureForm.parentElement;
+  captureWrap.addEventListener('focusin', () => {
+    if (!layoutActive) return;
+    captureWrap.classList.add('workspace-capturing');
+    captureControls.inert = false;
+  });
+  captureWrap.addEventListener('focusout', event => {
+    if (captureWrap.contains(event.relatedTarget)) return;
+    captureWrap.classList.remove('workspace-capturing');
+    captureControls.inert = true;
+  });
+  captureControls.inert = true;
+  for (const select of captureControls.children) select.addEventListener('change', api.previewCapture);
   const help = document.createElement('div');
   help.className = 'workspace-shortcuts';
   const keys = [
     ['W / S · ↑ / ↓ · J / K', 'Previous or next task'], ['A / D · 1–3', 'Move between columns'],
     ['← / X', 'Finish or reopen'], ['→', 'Schedule beside the task'], ['Shift + →', 'Move to Tomorrow'],
-    ['N / Shift + N', 'Quick Add / new task editor'], ['E / Enter', 'Edit task'], ['C / P', 'Category / priority'],
+    ['N / Shift + N', 'Quick Add / new task editor'], ['Shift + Enter in Quick Add', 'Add and keep typing'],
+    ['E / Enter', 'Edit task'], ['C / P', 'Category / priority'],
     ['M', 'Schedule or move to Today'], ['Space / Shift + Space', 'Select / select range'],
     ['Ctrl / ⌘ + click', 'Toggle selection'], ['Shift + click', 'Select range'],
     ['Shift + ↑ / ↓', 'Reorder Today'], ['F / Shift + F', 'Focus / reset category filter'],
@@ -85,6 +119,8 @@ export function createWorkspace(api) {
   let focusedId;
   let hoveredId;
   let paintedTarget;
+  let paintedHover;
+  let keyboardTarget = false;
   let selectionAnchor;
   const selected = new Set();
   let drag;
@@ -96,6 +132,18 @@ export function createWorkspace(api) {
   let landingId;
   let layoutActive = false;
   const settlingGhosts = new Set();
+  let compact = false;
+  let completedCollapsed = false;
+  try {
+    compact = localStorage.getItem('kw_desktop_density') === 'compact';
+    completedCollapsed = localStorage.getItem('kw_desktop_completed') === 'collapsed';
+  } catch {}
+
+  const dropShelf = document.createElement('div');
+  dropShelf.className = 'workspace-drop-dates';
+  dropShelf.setAttribute('aria-hidden', 'true');
+  dropShelf.hidden = true;
+  let completedToggle;
 
   for (const [key, title] of columns) {
     const pane = document.createElement('section');
@@ -110,6 +158,35 @@ export function createWorkspace(api) {
     pane.append(heading, list);
     board.append(pane);
     panes.set(key, { pane, heading, list });
+    if (key === 'upcoming') pane.append(dropShelf);
+    if (key === 'finished') {
+      completedToggle = button('Collapse Completed', 'workspace-collapse');
+      completedToggle.textContent = '‹';
+      completedToggle.setAttribute('aria-controls', 'workspace-completed-list');
+      list.id = 'workspace-completed-list';
+      heading.prepend(completedToggle);
+      completedToggle.addEventListener('click', () => setCompletedCollapsed(!completedCollapsed));
+      setCompletedCollapsed(completedCollapsed);
+    }
+  }
+
+  function setCompletedCollapsed(collapsed) {
+    completedCollapsed = collapsed;
+    board.classList.toggle('workspace-completed-collapsed', collapsed);
+    panes.get('finished').list.hidden = collapsed;
+    const label = collapsed ? 'Expand Completed' : 'Collapse Completed';
+    completedToggle.setAttribute('aria-label', label);
+    completedToggle.title = label;
+    completedToggle.setAttribute('aria-expanded', String(!collapsed));
+    completedToggle.textContent = collapsed ? '›' : '‹';
+    if (collapsed) {
+      for (const row of paneRows('finished')) selected.delete(row.dataset.taskId);
+      if (columnOf(rows.get(focusedId)) === 'finished') focusedId = null;
+      if (columnOf(rows.get(hoveredId)) === 'finished') hoveredId = null;
+      paintSelection();
+      paintTarget();
+    }
+    try { localStorage.setItem('kw_desktop_completed', collapsed ? 'collapsed' : 'expanded'); } catch {}
   }
 
   function filterBy(key) {
@@ -146,6 +223,17 @@ export function createWorkspace(api) {
     item.addEventListener('click', () => { closeActions(true); action(); });
     actions.append(item);
   }
+  const densityButton = button('Compact rows', '');
+  densityButton.setAttribute('aria-pressed', String(compact));
+  board.classList.toggle('workspace-compact', compact);
+  densityButton.addEventListener('click', () => {
+    compact = !compact;
+    densityButton.setAttribute('aria-pressed', String(compact));
+    board.classList.toggle('workspace-compact', compact);
+    try { localStorage.setItem('kw_desktop_density', compact ? 'compact' : 'comfortable'); } catch {}
+    closeActions(true);
+  });
+  actions.append(densityButton);
   tools.addEventListener('click', () => {
     if (closeActions()) return;
     actions.hidden = false;
@@ -154,11 +242,18 @@ export function createWorkspace(api) {
   });
 
   function paintTarget() {
-    const target = rows.get(hoveredId || focusedId);
-    if (paintedTarget === target) return;
-    paintedTarget?.classList.remove('is-target');
-    target?.classList.add('is-target');
-    paintedTarget = target;
+    const target = rows.get(keyboardTarget ? focusedId : hoveredId || focusedId);
+    const hover = rows.get(hoveredId);
+    if (paintedTarget !== target) {
+      paintedTarget?.classList.remove('is-target');
+      target?.classList.add('is-target');
+      paintedTarget = target;
+    }
+    if (paintedHover !== hover) {
+      paintedHover?.classList.remove('is-hovered');
+      hover?.classList.add('is-hovered');
+      paintedHover = hover;
+    }
   }
 
   function paintSelection() {
@@ -175,6 +270,7 @@ export function createWorkspace(api) {
     const row = rows.get(id);
     if (!row) return false;
     focusedId = id;
+    keyboardTarget = true;
     activeColumn = columnOf(row);
     hoveredId = null;
     row.querySelector('.task-title-button').focus({ preventScroll: true });
@@ -184,6 +280,7 @@ export function createWorkspace(api) {
   }
   function focusColumn(key) {
     activeColumn = key;
+    if (key === 'finished' && completedCollapsed) setCompletedCollapsed(false);
     if (!focus(paneRows(key)[0]?.dataset.taskId)) {
       focusedId = hoveredId = null;
       panes.get(key).heading.querySelector('h2').focus({ preventScroll: true });
@@ -240,8 +337,11 @@ export function createWorkspace(api) {
       view === 'today' ? 'finish' : 'today');
     finish.addEventListener('click', () => perform(actionIds(task.id), view === 'today' ? 'finish' : 'today'));
     const schedule = button('Schedule', 'workspace-task-action schedule', 'schedule');
+    finish.title = view === 'today' ? 'Finish (X or ←)' : 'Move to Today (M)';
+    schedule.title = 'Schedule (→)';
     schedule.addEventListener('click', () => api.schedule(task.id, actionIds(task.id)));
     const more = button('Task actions', 'workspace-task-action', 'more');
+    more.title = 'Task actions (right-click or Shift+F10)';
     more.addEventListener('click', () => {
       const bounds = more.getBoundingClientRect();
       openMenu(task.id, bounds.left + bounds.width / 2, bounds.bottom);
@@ -301,6 +401,7 @@ export function createWorkspace(api) {
           const label = view !== 'upcoming' ? '' : key === 'someday' ? 'Someday'
             : key === tomorrow ? 'Tomorrow' : Number.isFinite(day.getTime()) ? dayFormat.format(day) : key;
           groups.set(key, group(view, key, label));
+          if (key === tomorrow) groups.get(key).node.classList.add('workspace-tomorrow');
         }
         const version = JSON.stringify([today, view, task]);
         const previous = oldRows.get(task.id);
@@ -495,6 +596,23 @@ export function createWorkspace(api) {
       after: bounds && y > bounds.top + bounds.height / 2 };
   }
 
+  function showDropDates() {
+    const future = panes.get('upcoming').list;
+    const existing = new Set([...future.querySelectorAll('[data-drop-date]')].map(group => group.dataset.dropDate));
+    const monday = (8 - new Date().getDay()) % 7 || 7;
+    dropShelf.replaceChildren();
+    for (const [date, label] of [[api.date(1), 'Tomorrow'], [api.date(monday), 'Next Monday'],
+      [api.date(7), '+1 week'], ['someday', 'Someday']]) {
+      if (existing.has(date)) continue;
+      existing.add(date);
+      const zone = document.createElement('span');
+      zone.dataset.dropDate = date;
+      zone.textContent = label;
+      dropShelf.append(zone);
+    }
+    dropShelf.hidden = !dropShelf.childElementCount;
+  }
+
   function setDrop(target) {
     if (drag.target?.node === target?.node && drag.target?.after === target?.after) return;
     drag.target?.node.classList.remove('is-drop-target', 'drop-before', 'drop-after');
@@ -528,6 +646,8 @@ export function createWorkspace(api) {
     previous.target?.node.classList.remove('is-drop-target', 'drop-before', 'drop-after');
     previous.row.classList.remove('is-drag-source');
     previous.ghost?.remove();
+    board.classList.remove('workspace-dragging');
+    dropShelf.hidden = true;
     if (board.hasPointerCapture(previous.id)) board.releasePointerCapture(previous.id);
   }
 
@@ -537,6 +657,9 @@ export function createWorkspace(api) {
     if (event.pointerType !== 'mouse') return;
     const row = event.target.closest('.task-wrap');
     if (!row) return;
+    keyboardTarget = false;
+    hoveredId = row.dataset.taskId;
+    paintTarget();
     if (event.button === 2) {
       marking = { id: event.pointerId, x: event.clientX, y: event.clientY, task: row.dataset.taskId };
       openMenu(marking.task, marking.x, marking.y);
@@ -571,8 +694,10 @@ export function createWorkspace(api) {
       document.body.append(ghost);
       drag.ghost = ghost;
       drag.row.classList.add('is-drag-source');
+      board.classList.add('workspace-dragging');
+      showDropDates();
     }
-    drag.ghost.style.transform = `translate(${dx}px, ${dy}px)`;
+    drag.ghost.style.transform = `translate(${dx}px, ${dy}px) scale(${api.reduced.matches ? 1 : 1.025})`;
     setDrop(nearestDrop(event.clientX, event.clientY));
     const list = drag.target?.node.closest('.workspace-column')?.querySelector('.workspace-list');
     if (!list) return;
@@ -668,6 +793,7 @@ export function createWorkspace(api) {
       if (drag?.ghost) return take(endDrag);
       if (closeMenu(true) || closeActions(true) || closeSchedule()) return take(() => {});
       if (target === api.search) return take(() => { api.clearSearch(); focusColumn(activeColumn); });
+      if (captureForm.contains(target)) return take(() => focusColumn(activeColumn));
       if (selected.size) return take(() => { selected.clear(); paintSelection(); });
       return false;
     }
@@ -703,7 +829,7 @@ export function createWorkspace(api) {
       return take(() => focusColumn(columns[Math.max(0, Math.min(2, index + (key === 'a' ? -1 : 1)))][0]));
     }
     if (['w', 's', 'j', 'k', 'ArrowUp', 'ArrowDown', 'Home', 'End'].includes(key) && !event.shiftKey) {
-      const row = rows.get(hoveredId || focusedId);
+      const row = rows.get(keyboardTarget ? focusedId : hoveredId || focusedId);
       const list = paneRows(columnOf(row) || activeColumn);
       const direction = ['w', 'k', 'ArrowUp'].includes(key) ? -1 : 1;
       const next = key === 'Home' ? list[0] : key === 'End' ? list.at(-1)
@@ -716,7 +842,7 @@ export function createWorkspace(api) {
     if (event.shiftKey && key === 's') return take(api.sync);
     if (key === '?') return take(api.shortcuts);
     if (key === 'u') return take(api.undo);
-    const id = hoveredId || focusedId;
+    const id = keyboardTarget ? focusedId : hoveredId || focusedId;
     const task = api.getTask(id);
     if (!task || !rows.has(id) || event.repeat) return false;
     const ids = actionIds(id);
@@ -758,11 +884,15 @@ export function createWorkspace(api) {
     rows.clear();
     selected.clear();
     focusedId = hoveredId = null;
+    keyboardTarget = false;
     paintTarget();
   }
 
   return {
     render, setActive, handleKey, showSchedule, closeSchedule, finishSchedule,
+    captureOptions: () => ({ schedule: captureDestination.value === 'tomorrow' ? api.date(1) : captureDestination.value,
+      category: captureCategory.value }),
+    resetCapture: () => { captureDestination.selectedIndex = captureCategory.selectedIndex = 0; },
     chooseCategory: (id, key) => perform(actionIds(id), 'category', key),
   };
 }
