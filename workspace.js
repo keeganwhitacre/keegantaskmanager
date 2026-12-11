@@ -182,8 +182,6 @@ export function createWorkspace(api) {
   let activeColumn = 'today';
   let focusedId;
   let hoveredId;
-  let paintedTarget;
-  let paintedHover;
   let keyboardTarget = false;
   let selectionAnchor;
   const selected = new Set();
@@ -251,7 +249,6 @@ export function createWorkspace(api) {
       if (columnOf(rows.get(focusedId)) === 'finished') focusedId = null;
       if (columnOf(rows.get(hoveredId)) === 'finished') hoveredId = null;
       paintSelection();
-      paintTarget();
     }
     try { localStorage.setItem('kw_desktop_completed', collapsed ? 'collapsed' : 'expanded'); } catch {}
   }
@@ -308,26 +305,13 @@ export function createWorkspace(api) {
     actions.firstElementChild.focus();
   });
 
-  function paintTarget() {
-    const target = rows.get(keyboardTarget ? focusedId : hoveredId || focusedId);
-    const hover = rows.get(hoveredId);
-    if (paintedTarget !== target) {
-      paintedTarget?.classList.remove('is-target');
-      target?.classList.add('is-target');
-      paintedTarget = target;
-    }
-    if (paintedHover !== hover) {
-      paintedHover?.classList.remove('is-hovered');
-      hover?.classList.add('is-hovered');
-      paintedHover = hover;
-    }
-  }
-
   function paintSelection() {
     for (const row of rows.values()) {
       const active = selected.has(row.dataset.taskId);
       row.classList.toggle('is-selected', active);
-      row.querySelector('.workspace-select').setAttribute('aria-pressed', String(active));
+      const title = row.querySelector('.task-title-button');
+      if (active) title.setAttribute('aria-description', 'Selected for batch actions');
+      else title.removeAttribute('aria-description');
     }
   }
 
@@ -342,7 +326,6 @@ export function createWorkspace(api) {
     hoveredId = null;
     row.querySelector('.task-title-button').focus({ preventScroll: true });
     row.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-    paintTarget();
     return true;
   }
   function focusColumn(key) {
@@ -351,7 +334,6 @@ export function createWorkspace(api) {
     if (!focus(paneRows(key)[0]?.dataset.taskId)) {
       focusedId = hoveredId = null;
       panes.get(key).heading.querySelector('h2').focus({ preventScroll: true });
-      paintTarget();
     }
   }
 
@@ -392,35 +374,6 @@ export function createWorkspace(api) {
     return changed;
   }
 
-  function buildRow(task, today, tomorrow, view) {
-    const wrap = api.makeRow(task, today, tomorrow, view);
-    const row = wrap.querySelector('.task');
-    const controls = document.createElement('div');
-    controls.className = 'workspace-row-actions';
-    const choose = button('Select task', 'workspace-select', 'finish');
-    choose.setAttribute('aria-pressed', 'false');
-    choose.addEventListener('click', event => select(task.id, event.shiftKey));
-    const finish = button(view === 'today' ? 'Finish' : 'Move to Today', 'workspace-task-action finish',
-      view === 'today' ? 'finish' : 'today');
-    finish.dataset.destination = view === 'today' ? 'complete' : '0';
-    finish.addEventListener('click', () => perform(actionIds(task.id), view === 'today' ? 'finish' : 'today'));
-    const schedule = button('Schedule', 'workspace-task-action schedule', 'schedule');
-    schedule.dataset.destination = '0';
-    finish.title = view === 'today' ? 'Finish (X or ←)' : 'Move to Today (M)';
-    schedule.title = 'Schedule (→)';
-    schedule.addEventListener('click', () => api.schedule(task.id, actionIds(task.id)));
-    const more = button('Task actions', 'workspace-task-action', 'more');
-    more.title = 'Task actions (right-click or Shift+F10)';
-    more.addEventListener('click', () => {
-      const bounds = more.getBoundingClientRect();
-      openMenu(task.id, bounds.left + bounds.width / 2, bounds.bottom);
-      menu.querySelector('button').focus({ preventScroll: true });
-    });
-    controls.append(choose, finish, schedule, more);
-    row.append(controls);
-    return wrap;
-  }
-
   function group(view, key, label) {
     const node = document.createElement('section');
     node.className = 'section workspace-group';
@@ -447,7 +400,7 @@ export function createWorkspace(api) {
     const activeRow = active.closest('.task-wrap');
     const oldColumn = columnOf(activeRow);
     const oldIndex = oldColumn ? paneRows(oldColumn).indexOf(activeRow) : -1;
-    const activeControl = ['task-title-button', 'task-cb', 'task-link', 'workspace-select', 'schedule', 'finish']
+    const activeControl = ['task-title-button', 'task-cb', 'task-link']
       .find(name => active.classList.contains(name));
     const panelFocus = inline && panel.contains(active) ? active : null;
     const animate = !document.hidden && !api.reduced.matches && oldRows.size && !query;
@@ -475,7 +428,7 @@ export function createWorkspace(api) {
         const version = JSON.stringify([today, view, task]);
         const previous = oldRows.get(task.id);
         const row = previous && rowVersions.get(previous) === version
-          ? previous : buildRow(task, today, tomorrow, view);
+          ? previous : api.makeRow(task, today, tomorrow, view);
         rowVersions.set(row, version);
         for (const animation of row.getAnimations()) animation.cancel();
         rows.set(task.id, row);
@@ -516,7 +469,6 @@ export function createWorkspace(api) {
           || replacement.querySelector('.task-title-button')).focus({ preventScroll: true });
       } else panes.get(oldColumn).heading.querySelector('h2').focus({ preventScroll: true });
     }
-    paintTarget();
 
     if (positions) for (const [id, row] of rows) {
       const previous = positions.get(id);
@@ -725,7 +677,7 @@ export function createWorkspace(api) {
 
   function startDrag(event, row) {
     if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey
-      || event.target.closest('.workspace-row-actions, .task-cb, a')) return;
+      || event.target.closest('.task-cb, a')) return;
     const rect = row.getBoundingClientRect();
     drag = { id: event.pointerId, row, x: event.clientX, y: event.clientY, rect };
   }
@@ -753,12 +705,12 @@ export function createWorkspace(api) {
     }
     previous.row.classList.remove('is-drag-source');
     previous.ghost?.remove();
-    board.classList.remove('workspace-dragging');
     dropShelf.hidden = true;
     if (board.hasPointerCapture(previous.id)) board.releasePointerCapture(previous.id);
   }
 
   let suppressClick = false;
+  let suppressContextMenu = false;
   board.addEventListener('pointerdown', event => {
     suppressClick = false;
     if (event.pointerType !== 'mouse') return;
@@ -766,10 +718,12 @@ export function createWorkspace(api) {
     if (!row) return;
     keyboardTarget = false;
     hoveredId = row.dataset.taskId;
-    paintTarget();
     if (event.button === 2) {
-      marking = { id: event.pointerId, x: event.clientX, y: event.clientY, task: row.dataset.taskId };
-      openMenu(marking.task, marking.x, marking.y);
+      if (event.target.closest('a, input')) return;
+      event.preventDefault();
+      suppressContextMenu = true;
+      marking = { id: event.pointerId, x: event.clientX, y: event.clientY };
+      openMenu(row.dataset.taskId, marking.x, marking.y);
       board.setPointerCapture(event.pointerId);
     } else startDrag(event, row);
   });
@@ -794,7 +748,6 @@ export function createWorkspace(api) {
       ghost.className = 'task workspace-ghost';
       ghost.setAttribute('aria-hidden', 'true');
       ghost.inert = true;
-      ghost.querySelector('.workspace-row-actions')?.remove();
       const width = Math.min(300, drag.rect.width);
       const anchor = (drag.x - drag.rect.left) / drag.rect.width;
       Object.assign(ghost.style, { left: (drag.x - anchor * width) + 'px', top: drag.rect.top + 'px', width: width + 'px' });
@@ -803,7 +756,6 @@ export function createWorkspace(api) {
       document.body.append(ghost);
       drag.ghost = ghost;
       drag.row.classList.add('is-drag-source');
-      board.classList.add('workspace-dragging');
       showDropDates();
     }
     drag.ghost.style.transform = `translate(${dx}px, ${dy}px) rotate(${api.reduced.matches ? 0 : Math.max(-4, Math.min(4, dx / 52))}deg)`;
@@ -847,15 +799,27 @@ export function createWorkspace(api) {
   board.addEventListener('lostpointercapture', event => {
     if (drag?.id === event.pointerId || marking?.id === event.pointerId) releasePointer(event);
   });
-  board.addEventListener('contextmenu', event => {
-    const row = event.target.closest('.task-wrap');
-    if (!row || event.target.closest('a, input') || !layoutActive) return;
+  // The shade can be the event target by the time the browser dispatches contextmenu.
+  document.addEventListener('contextmenu', event => {
+    if (!layoutActive) return;
+    if (suppressContextMenu || !menu.hidden) {
+      suppressContextMenu = false;
+      event.preventDefault();
+      return;
+    }
+    const row = event.target.closest('#desktopBoard .task-wrap');
+    if (!row || event.target.closest('a, input')) return;
     event.preventDefault();
-  });
+    const bounds = row.getBoundingClientRect();
+    const keyboard = event.clientX === 0 && event.clientY === 0;
+    openMenu(row.dataset.taskId, keyboard ? bounds.left + bounds.width / 2 : event.clientX,
+      keyboard ? bounds.top + bounds.height / 2 : event.clientY);
+    if (keyboard) menu.querySelector('button')?.focus({ preventScroll: true });
+  }, true);
   board.addEventListener('click', event => {
     if (suppressClick) { suppressClick = false; return; }
     const row = event.target.closest('.task-wrap');
-    if (!row || event.target.closest('.workspace-row-actions, a')) return;
+    if (!row || event.target.closest('a')) return;
     const id = row.dataset.taskId;
     const task = api.getTask(id);
     if (!task) return;
@@ -866,18 +830,17 @@ export function createWorkspace(api) {
 
   board.addEventListener('pointermove', event => {
     if (drag?.ghost || marking || !menu.hidden) return;
-    const id = event.target.closest('.task-wrap')?.dataset.taskId;
-    if (hoveredId !== id) { hoveredId = id; paintTarget(); }
+    hoveredId = event.target.closest('.task-wrap')?.dataset.taskId;
   });
-  board.addEventListener('pointerleave', () => { hoveredId = null; paintTarget(); });
+  board.addEventListener('pointerleave', () => { hoveredId = null; });
   board.addEventListener('focusin', event => {
     const row = event.target.closest('.task-wrap');
     if (!row) return;
     focusedId = row.dataset.taskId;
     activeColumn = columnOf(row);
-    paintTarget();
   });
   document.addEventListener('pointerdown', event => {
+    suppressContextMenu = false;
     if (event.target.closest('#workspaceActionMenu, #workspaceActions') === null) closeActions();
     if (!menu.contains(event.target) && !(event.button === 2 && board.contains(event.target))) closeMenu();
   }, true);
@@ -929,6 +892,15 @@ export function createWorkspace(api) {
       return take(() => focus((paneRows(activeColumn)[0] || rows.values().next().value)?.dataset.taskId));
     }
     if (input || event.altKey) return false;
+    if (key === 'ContextMenu' || (key === 'F10' && event.shiftKey)) {
+      const row = target.closest('#desktopBoard .task-wrap') || rows.get(hoveredId);
+      if (!row || target.closest('a')) return false;
+      return take(() => {
+        const bounds = row.getBoundingClientRect();
+        openMenu(row.dataset.taskId, bounds.left + bounds.width / 2, bounds.top + bounds.height / 2);
+        menu.querySelector('button')?.focus({ preventScroll: true });
+      });
+    }
     if (command && !event.shiftKey && key === 'z') return take(api.undo);
     if (command && !/^[123]$/.test(key)) return false;
     if (!api.shortcutsEnabled()) return false;
@@ -963,7 +935,6 @@ export function createWorkspace(api) {
     }
     if (key === ' ' && (!target.closest('button') || target.matches('.task-title-button'))) return take(() => select(id, event.shiftKey));
     if (key === 'e') return take(() => api.edit(task, true));
-    if (key === 'ContextMenu' || (key === 'F10' && event.shiftKey)) return take(() => rows.get(id).querySelector('[aria-label="Task actions"]').click());
     if (key === 'c') return take(() => api.category(id));
     if (key === 'p') return take(() => api.priority(task));
     if (key === 'x' || key === 'ArrowLeft') return take(() => perform(ids, task.done ? 'restore' : 'finish'));
@@ -996,7 +967,6 @@ export function createWorkspace(api) {
     selected.clear();
     focusedId = hoveredId = null;
     keyboardTarget = false;
-    paintTarget();
   }
 
   return {
