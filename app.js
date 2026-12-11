@@ -1898,6 +1898,14 @@ const shortcutGroups = [
 ];
 
 const shortcuts = new Map();
+const focusRoot = document.documentElement;
+document.addEventListener('pointerdown', () => focusRoot.removeAttribute('data-keyboard-focus'), { capture: true, passive: true });
+document.addEventListener('keydown', event => {
+  const editing = event.target.closest('input, textarea, select, [contenteditable="true"]');
+  if (event.isComposing || (editing && event.key !== 'Tab')) return;
+  if (['Shift', 'Control', 'Alt', 'Meta', 'CapsLock', 'Unidentified', 'Process'].includes(event.key)) return;
+  focusRoot.setAttribute('data-keyboard-focus', '');
+}, true);
 for (const [group, entries] of shortcutGroups) {
   const heading = document.createElement('h3');
   heading.textContent = group;
