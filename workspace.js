@@ -8,6 +8,9 @@ const icons = {
   category: '<path d="M3 4h8l9 9-7 7-10-10V4Zm4 4h.01"/>',
   today: '<path d="M4 12h15m-6-6 6 6-6 6"/>',
   delete: '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13m-8 3v7m4-7v7"/>',
+  sidebar: '<rect x="3.5" y="5" width="17" height="14" rx="3"/><path d="M9 5v14"/>',
+  tomorrow: '<path d="M3 19h18M6 15a6 6 0 0 1 12 0M12 3v3M4 8l2 2m12 0 2-2"/>',
+  someday: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7v5l3 2"/>',
 };
 
 function button(label, className, icon) {
@@ -159,11 +162,15 @@ export function createWorkspace(api) {
   document.getElementById('shortcutList').append(help);
 
   const menu = document.createElement('div');
+  const menuShade = document.createElement('div');
+  menuShade.id = 'workspaceMarkingShade';
+  menuShade.setAttribute('aria-hidden', 'true');
+  menuShade.hidden = true;
   menu.id = 'workspaceMarkingMenu';
   menu.setAttribute('role', 'group');
   menu.setAttribute('aria-label', 'Task actions');
   menu.hidden = true;
-  document.body.append(menu);
+  document.body.append(menuShade, menu);
 
   let category = '';
   try { category = localStorage.getItem('kw_desktop_category') || ''; } catch {}
@@ -206,6 +213,7 @@ export function createWorkspace(api) {
     const pane = document.createElement('section');
     pane.className = 'workspace-column';
     pane.dataset.column = key;
+    pane.dataset.destination = key === 'finished' ? 'complete' : '0';
     pane.setAttribute('aria-labelledby', 'workspace-' + key);
     const heading = document.createElement('header');
     heading.innerHTML = `<h2 id="workspace-${key}" tabindex="-1">${title}</h2><p></p>`;
@@ -221,11 +229,10 @@ export function createWorkspace(api) {
     panes.set(key, { pane, heading, list });
     if (key === 'upcoming') heading.after(dropShelf);
     if (key === 'finished') {
-      completedToggle = button('Collapse Completed', 'workspace-collapse');
-      completedToggle.textContent = '‹';
+      completedToggle = button('Collapse Completed', 'workspace-collapse', 'sidebar');
       completedToggle.setAttribute('aria-controls', 'workspace-completed-list');
       list.id = 'workspace-completed-list';
-      heading.prepend(completedToggle);
+      heading.append(completedToggle);
       completedToggle.addEventListener('click', () => setCompletedCollapsed(!completedCollapsed));
       setCompletedCollapsed(completedCollapsed);
     }
@@ -239,7 +246,6 @@ export function createWorkspace(api) {
     completedToggle.setAttribute('aria-label', label);
     completedToggle.title = label;
     completedToggle.setAttribute('aria-expanded', String(!collapsed));
-    completedToggle.textContent = collapsed ? '›' : '‹';
     if (collapsed) {
       for (const row of paneRows('finished')) selected.delete(row.dataset.taskId);
       if (columnOf(rows.get(focusedId)) === 'finished') focusedId = null;
@@ -578,7 +584,15 @@ export function createWorkspace(api) {
 
   function menuItem(label, icon, run, direction, children) {
     const item = button(label, 'workspace-mark', icon);
-    if (icon) item.append(document.createTextNode(label));
+    if (icon) {
+      const glyph = document.createElement('span');
+      glyph.className = 'row-gesture-icon';
+      glyph.append(item.firstElementChild);
+      const caption = document.createElement('span');
+      caption.className = 'workspace-mark-label';
+      caption.textContent = label;
+      item.append(glyph, caption);
+    }
     if (direction) item.dataset.direction = direction;
     if (children) {
       item.setAttribute('aria-expanded', 'false');
@@ -599,12 +613,13 @@ export function createWorkspace(api) {
     item.setAttribute('aria-expanded', 'true');
     const branch = menu.querySelector('.workspace-mark-children');
     branch.dataset.branch = item.dataset.direction;
-    branch.replaceChildren(...choices.map(([label, run, destination]) => {
+    branch.replaceChildren(...choices.map(([label, run, tone]) => {
       const choice = menuItem(label, null, run);
-      if (destination !== undefined) {
-        choice.dataset.destination = destination;
+      if (tone && item.dataset.direction === 'east') {
+        choice.dataset.destination = tone;
         choice.classList.add('action-pill');
       }
+      if (tone && item.dataset.direction === 'west') choice.dataset.category = tone;
       return choice;
     }));
   }
@@ -622,7 +637,7 @@ export function createWorkspace(api) {
       ['Pick a date', () => api.schedule(id, ids), '0'],
     ].filter(([label]) => ids.length > 1 || api.scheduleDestination(task) !== (label === 'Tomorrow' ? api.date(1) : 'someday') || label === 'Pick a date');
     const categoryChoices = [...Object.entries(api.categoryLabels), ['', 'Clear category']]
-      .map(([key, label]) => [label, () => perform(ids, 'category', key)]);
+      .map(([key, label]) => [label, () => perform(ids, 'category', key), key]);
     const branch = document.createElement('div');
     branch.className = 'workspace-mark-children';
     const north = api.taskView(task, api.today()) === 'today'
@@ -636,11 +651,13 @@ export function createWorkspace(api) {
     menu.style.left = Math.max(210, Math.min(innerWidth - 210, x)) + 'px';
     menu.style.top = Math.max(145, Math.min(innerHeight - 145, y)) + 'px';
     menu.hidden = false;
+    menuShade.hidden = false;
   }
 
   function closeMenu(restore = false) {
     if (menu.hidden) return false;
     menu.hidden = true;
+    menuShade.hidden = true;
     menu.replaceChildren();
     menuBranch = null;
     if (restore) focus(menuTask);
@@ -677,7 +694,9 @@ export function createWorkspace(api) {
       const zone = document.createElement('span');
       zone.dataset.dropDate = date;
       zone.dataset.destination = date === api.date(1) ? '1' : date === 'someday' ? '2' : '0';
-      zone.textContent = label;
+      const icon = zone.dataset.destination === '1' ? 'tomorrow' : date === 'someday' ? 'someday' : 'schedule';
+      zone.innerHTML = `<svg class="destination-icon" viewBox="0 0 24 24" aria-hidden="true">${icons[icon]}</svg>`;
+      zone.append(label);
       dropShelf.append(zone);
     }
     dropShelf.hidden = !dropShelf.childElementCount;
@@ -694,8 +713,6 @@ export function createWorkspace(api) {
     const { pane, heading } = panes.get(target.view);
     if (target.row && target.view === 'today') { delete pane.dataset.dropActive; return; }
     pane.dataset.dropActive = '';
-    pane.dataset.destination = target.view === 'finished' ? 'complete'
-      : target.date === 'someday' ? '2' : target.date === api.date(1) ? '1' : '0';
     const label = target.date ? target.node.textContent.trim() : '';
     const message = target.view === 'finished' ? 'Release to complete' : target.view === 'today' ? 'Release to move to Today'
       : target.date ? 'Release to schedule' : 'Choose a destination or release to pick a date';
@@ -732,7 +749,6 @@ export function createWorkspace(api) {
     previous.target?.node.classList.remove('is-drop-target', 'drop-before', 'drop-after');
     for (const { pane, heading } of panes.values()) {
       delete pane.dataset.dropActive;
-      delete pane.dataset.destination;
       delete heading.dataset.dropMessage;
     }
     previous.row.classList.remove('is-drag-source');
