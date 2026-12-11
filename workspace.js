@@ -51,12 +51,72 @@ export function createWorkspace(api) {
   const [captureDestination, captureCategory] = [
     ['Destination', [['today', 'Today'], ['tomorrow', 'Tomorrow'], ['someday', 'Someday']]],
     ['Category', [['', 'Category'], ...Object.entries(api.categoryLabels)]],
-  ].map(([label, choices]) => {
-    const select = document.createElement('select');
-    select.setAttribute('aria-label', label);
-    for (const [value, name] of choices) select.add(new Option(name, value));
-    captureControls.append(select);
-    return select;
+  ].map(([label, choices], pickerIndex) => {
+    const picker = document.createElement('div');
+    picker.className = 'workspace-capture-picker';
+    const trigger = button(label, 'action-pill workspace-capture-trigger');
+    const options = document.createElement('div');
+    options.className = 'workspace-capture-menu';
+    options.id = 'workspace-capture-' + pickerIndex;
+    options.setAttribute('role', 'group');
+    options.setAttribute('aria-label', label);
+    options.hidden = true;
+    trigger.setAttribute('aria-controls', options.id);
+    trigger.setAttribute('aria-expanded', 'false');
+    let index = 0;
+    function decorate(node, i) {
+      const [value, name] = choices[i];
+      node.textContent = name;
+      if (pickerIndex === 0) node.dataset.destination = i;
+      else if (value) node.dataset.category = value;
+      else delete node.dataset.category;
+    }
+    function choose(next) {
+      index = (next + choices.length) % choices.length;
+      decorate(trigger, index);
+      trigger.setAttribute('aria-label', label + ': ' + choices[index][1]);
+      for (const [i, option] of [...options.children].entries()) option.setAttribute('aria-pressed', String(i === index));
+      api.previewCapture();
+    }
+    function close() {
+      options.hidden = true;
+      trigger.setAttribute('aria-expanded', 'false');
+    }
+    for (const [i, [, name]] of choices.entries()) {
+      const option = button(name, 'action-pill');
+      decorate(option, i);
+      option.setAttribute('aria-pressed', String(i === index));
+      option.addEventListener('click', () => { choose(i); close(); trigger.focus(); });
+      options.append(option);
+    }
+    decorate(trigger, index);
+    trigger.setAttribute('aria-label', label + ': ' + choices[index][1]);
+    trigger.addEventListener('click', () => {
+      if (!options.hidden) { close(); return; }
+      options.hidden = false;
+      trigger.setAttribute('aria-expanded', 'true');
+      options.children[index].focus();
+    });
+    picker.addEventListener('focusout', event => { if (!picker.contains(event.relatedTarget)) close(); });
+    picker.addEventListener('keydown', event => {
+      if (options.hidden || !['ArrowDown','ArrowUp','Escape'].includes(event.key)) return;
+      event.stopPropagation();
+      event.preventDefault();
+      if (event.key === 'Escape') { close(); trigger.focus(); return; }
+      const active = [...options.children].indexOf(document.activeElement);
+      options.children[(active + choices.length + (event.key === 'ArrowUp' ? -1 : 1)) % choices.length].focus();
+    });
+    if (pickerIndex === 0) {
+      trigger.title = 'Scroll to change destination';
+      trigger.addEventListener('wheel', event => {
+        if (event.ctrlKey || event.metaKey || !event.deltaY) return;
+        event.preventDefault();
+        choose(index + Math.sign(event.deltaY));
+      }, { passive: false });
+    }
+    picker.append(trigger, options);
+    captureControls.append(picker);
+    return { get value() { return choices[index][0]; }, reset: () => { choose(0); close(); } };
   });
   const captureForm = api.quickAdd.form;
   captureForm.insertBefore(captureControls, captureForm.querySelector('[type="submit"]'));
@@ -64,15 +124,12 @@ export function createWorkspace(api) {
   captureWrap.addEventListener('focusin', () => {
     if (!layoutActive) return;
     captureWrap.classList.add('workspace-capturing');
-    captureControls.inert = false;
   });
   captureWrap.addEventListener('focusout', event => {
     if (captureWrap.contains(event.relatedTarget)) return;
     captureWrap.classList.remove('workspace-capturing');
-    captureControls.inert = true;
   });
   captureControls.inert = true;
-  for (const select of captureControls.children) select.addEventListener('change', api.previewCapture);
   const help = document.createElement('div');
   help.className = 'workspace-shortcuts';
   const keys = [
@@ -155,10 +212,14 @@ export function createWorkspace(api) {
     const list = document.createElement('div');
     list.className = 'workspace-list';
     list.tabIndex = -1;
-    pane.append(heading, list);
+    const dropPrompt = document.createElement('div');
+    dropPrompt.className = 'workspace-drop-prompt';
+    dropPrompt.setAttribute('aria-hidden', 'true');
+    dropPrompt.innerHTML = `<span><svg viewBox="0 0 24 24">${icons[key === 'finished' ? 'finish' : 'today']}</svg></span><strong></strong>`;
+    pane.append(heading, list, dropPrompt);
     board.append(pane);
     panes.set(key, { pane, heading, list });
-    if (key === 'upcoming') pane.append(dropShelf);
+    if (key === 'upcoming') heading.after(dropShelf);
     if (key === 'finished') {
       completedToggle = button('Collapse Completed', 'workspace-collapse');
       completedToggle.textContent = '‹';
@@ -335,8 +396,10 @@ export function createWorkspace(api) {
     choose.addEventListener('click', event => select(task.id, event.shiftKey));
     const finish = button(view === 'today' ? 'Finish' : 'Move to Today', 'workspace-task-action finish',
       view === 'today' ? 'finish' : 'today');
+    finish.dataset.destination = view === 'today' ? 'complete' : '0';
     finish.addEventListener('click', () => perform(actionIds(task.id), view === 'today' ? 'finish' : 'today'));
     const schedule = button('Schedule', 'workspace-task-action schedule', 'schedule');
+    schedule.dataset.destination = '0';
     finish.title = view === 'today' ? 'Finish (X or ←)' : 'Move to Today (M)';
     schedule.title = 'Schedule (→)';
     schedule.addEventListener('click', () => api.schedule(task.id, actionIds(task.id)));
@@ -536,7 +599,14 @@ export function createWorkspace(api) {
     item.setAttribute('aria-expanded', 'true');
     const branch = menu.querySelector('.workspace-mark-children');
     branch.dataset.branch = item.dataset.direction;
-    branch.replaceChildren(...choices.map(([label, run]) => menuItem(label, null, run)));
+    branch.replaceChildren(...choices.map(([label, run, destination]) => {
+      const choice = menuItem(label, null, run);
+      if (destination !== undefined) {
+        choice.dataset.destination = destination;
+        choice.classList.add('action-pill');
+      }
+      return choice;
+    }));
   }
 
   function openMenu(id, x, y) {
@@ -547,9 +617,9 @@ export function createWorkspace(api) {
     menuTask = id;
     const ids = actionIds(id);
     const scheduleChoices = [
-      ['Tomorrow', () => perform(ids, 'schedule', api.date(1))],
-      ['Someday', () => perform(ids, 'someday')],
-      ['Pick a date', () => api.schedule(id, ids)],
+      ['Tomorrow', () => perform(ids, 'schedule', api.date(1)), '1'],
+      ['Someday', () => perform(ids, 'someday'), '2'],
+      ['Pick a date', () => api.schedule(id, ids), '0'],
     ].filter(([label]) => ids.length > 1 || api.scheduleDestination(task) !== (label === 'Tomorrow' ? api.date(1) : 'someday') || label === 'Pick a date');
     const categoryChoices = [...Object.entries(api.categoryLabels), ['', 'Clear category']]
       .map(([key, label]) => [label, () => perform(ids, 'category', key)]);
@@ -597,8 +667,7 @@ export function createWorkspace(api) {
   }
 
   function showDropDates() {
-    const future = panes.get('upcoming').list;
-    const existing = new Set([...future.querySelectorAll('[data-drop-date]')].map(group => group.dataset.dropDate));
+    const existing = new Set();
     const monday = (8 - new Date().getDay()) % 7 || 7;
     dropShelf.replaceChildren();
     for (const [date, label] of [[api.date(1), 'Tomorrow'], [api.date(monday), 'Next Monday'],
@@ -607,6 +676,7 @@ export function createWorkspace(api) {
       existing.add(date);
       const zone = document.createElement('span');
       zone.dataset.dropDate = date;
+      zone.dataset.destination = date === api.date(1) ? '1' : date === 'someday' ? '2' : '0';
       zone.textContent = label;
       dropShelf.append(zone);
     }
@@ -616,8 +686,24 @@ export function createWorkspace(api) {
   function setDrop(target) {
     if (drag.target?.node === target?.node && drag.target?.after === target?.after) return;
     drag.target?.node.classList.remove('is-drop-target', 'drop-before', 'drop-after');
+    const oldPane = drag.target && panes.get(drag.target.view).pane;
+    if (oldPane && oldPane !== (target && panes.get(target.view).pane)) delete oldPane.dataset.dropActive;
     drag.target = target;
     target?.node.classList.add(target.row ? target.after ? 'drop-after' : 'drop-before' : 'is-drop-target');
+    if (!target) return;
+    const { pane, heading } = panes.get(target.view);
+    if (target.row && target.view === 'today') { delete pane.dataset.dropActive; return; }
+    pane.dataset.dropActive = '';
+    pane.dataset.destination = target.view === 'finished' ? 'complete'
+      : target.date === 'someday' ? '2' : target.date === api.date(1) ? '1' : '0';
+    const label = target.date ? target.node.textContent.trim() : '';
+    const message = target.view === 'finished' ? 'Release to complete' : target.view === 'today' ? 'Release to move to Today'
+      : target.date ? 'Release to schedule' : 'Choose a destination or release to pick a date';
+    pane.querySelector('.workspace-drop-prompt strong').textContent = message;
+    if (target.view === 'upcoming') {
+      heading.dataset.dropMessage = target.date
+        ? 'Release for ' + (target.node.querySelector('h3')?.textContent || label) : message;
+    }
   }
 
   function startDrag(event, row) {
@@ -644,6 +730,11 @@ export function createWorkspace(api) {
     const previous = drag;
     drag = null;
     previous.target?.node.classList.remove('is-drop-target', 'drop-before', 'drop-after');
+    for (const { pane, heading } of panes.values()) {
+      delete pane.dataset.dropActive;
+      delete pane.dataset.destination;
+      delete heading.dataset.dropMessage;
+    }
     previous.row.classList.remove('is-drag-source');
     previous.ghost?.remove();
     board.classList.remove('workspace-dragging');
@@ -688,7 +779,9 @@ export function createWorkspace(api) {
       ghost.setAttribute('aria-hidden', 'true');
       ghost.inert = true;
       ghost.querySelector('.workspace-row-actions')?.remove();
-      Object.assign(ghost.style, { left: drag.rect.left + 'px', top: drag.rect.top + 'px', width: drag.rect.width + 'px' });
+      const width = Math.min(300, drag.rect.width);
+      const anchor = (drag.x - drag.rect.left) / drag.rect.width;
+      Object.assign(ghost.style, { left: (drag.x - anchor * width) + 'px', top: drag.rect.top + 'px', width: width + 'px' });
       const count = actionIds(drag.row.dataset.taskId).length;
       if (count > 1) ghost.dataset.count = count;
       document.body.append(ghost);
@@ -697,7 +790,7 @@ export function createWorkspace(api) {
       board.classList.add('workspace-dragging');
       showDropDates();
     }
-    drag.ghost.style.transform = `translate(${dx}px, ${dy}px) scale(${api.reduced.matches ? 1 : 1.025})`;
+    drag.ghost.style.transform = `translate(${dx}px, ${dy}px) rotate(${api.reduced.matches ? 0 : Math.max(-4, Math.min(4, dx / 52))}deg)`;
     setDrop(nearestDrop(event.clientX, event.clientY));
     const list = drag.target?.node.closest('.workspace-column')?.querySelector('.workspace-list');
     if (!list) return;
@@ -871,6 +964,8 @@ export function createWorkspace(api) {
 
   function setActive(active) {
     layoutActive = active;
+    captureControls.inert = !active;
+    captureForm.noValidate = active;
     board.hidden = !active;
     lastSignature = null;
     if (active) return;
@@ -892,7 +987,7 @@ export function createWorkspace(api) {
     render, setActive, handleKey, showSchedule, closeSchedule, finishSchedule,
     captureOptions: () => ({ schedule: captureDestination.value === 'tomorrow' ? api.date(1) : captureDestination.value,
       category: captureCategory.value }),
-    resetCapture: () => { captureDestination.selectedIndex = captureCategory.selectedIndex = 0; },
+    resetCapture: () => { captureDestination.reset(); captureCategory.reset(); },
     chooseCategory: (id, key) => perform(actionIds(id), 'category', key),
   };
 }

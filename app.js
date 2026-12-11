@@ -585,7 +585,7 @@ function attachSwipe(wrap, row, id, left, right) {
     if (!target) return null;
     const hint = document.createElement('div');
     hint.className = `swipe-hint ${index === 0 ? 'left' : 'right'}${target.action === 'finish' ? ' complete' : ''}`;
-    if (target.action !== 'finish') hint.dataset.destination = 0;
+    hint.dataset.destination = target.action === 'finish' ? 'complete' : '0';
     hint.setAttribute('aria-hidden', 'true');
     const icon = target.action === 'finish' ? finishIcon : destinationIcon(target.label);
     hint.innerHTML = '<span class="swipe-glyph">' + icon + '</span><span>' + target.label + '</span>';
@@ -1231,6 +1231,7 @@ function openSheet(id, focusId) {
   openedSheet = byId(id);
   byId('overlay').hidden = false;
   byId('overlay').classList.add('open');
+  byId('overlay').classList.toggle('schedule-backdrop', id === 'scheduleSheet');
   tasksView.inert = true;
   nav.inert = true;
   openedSheet.inert = false;
@@ -1246,7 +1247,7 @@ function closeSheet() {
   openedSheet.style.transform = '';
   openedSheet.inert = true;
   openedSheet = null;
-  byId('overlay').classList.remove('open');
+  byId('overlay').classList.remove('open', 'schedule-backdrop');
   byId('overlay').hidden = true;
   tasksView.inert = false;
   nav.inert = false;
@@ -1664,17 +1665,23 @@ function showDockChildren(parent) {
   quickActionChildren.setAttribute('aria-label', filters ? 'Filter shortcuts' : 'Settings shortcuts');
   const choices = filters
     ? Object.entries(categoryLabels).map(([key, label]) => ({
-        label, pressed: hiddenCategories.has(key), run: () => filterRow.querySelector(`[data-key="${key}"]`).click(),
+        label, key, pressed: hiddenCategories.has(key), run: () => filterRow.querySelector(`[data-key="${key}"]`).click(),
       }))
     : [
         { label: 'Light', pressed: document.documentElement.dataset.theme === 'light', run: () => applyTheme('light') },
         { label: 'Dark', pressed: document.documentElement.dataset.theme === 'dark', run: () => applyTheme('dark') },
         { label: 'Gist settings', run: () => openSettings('gistSettingsLabel') },
       ];
-  for (const { label, pressed, run } of choices) {
+  for (const { label, key, pressed, run } of choices) {
     const child = document.createElement('button');
     child.type = 'button';
     child.className = 'quick-child';
+    if (key) {
+      child.classList.add('action-pill', 'category-choice');
+      child.dataset.category = key;
+      child.title = pressed ? 'Show ' + label : 'Hide ' + label;
+      child.setAttribute('aria-description', pressed ? 'Currently hidden' : 'Currently visible');
+    }
     child.textContent = label;
     if (pressed !== undefined) child.setAttribute('aria-pressed', pressed);
     child.addEventListener('click', () => {
@@ -2099,8 +2106,8 @@ function paintDestination(position) {
     const distance = Math.abs(offset);
     choice.style.setProperty('--wheel-y', offset * destinationStep + 'px');
     choice.style.setProperty('--wheel-angle', -offset * 24 + 'deg');
-    choice.style.setProperty('--wheel-scale', 1 - distance * .13);
-    choice.style.setProperty('--wheel-opacity', Math.max(0, Math.min(1, (1.5 - distance) * 1.8)));
+    choice.style.setProperty('--wheel-scale', 1 - distance * .17);
+    choice.style.setProperty('--wheel-opacity', Math.max(0, Math.min(1, (1.5 - distance) * 1.45)));
     const centered = index === wrapDestination(Math.round(position));
     choice.style.zIndex = centered ? '2' : '1';
     choice.classList.toggle('preview', centered);

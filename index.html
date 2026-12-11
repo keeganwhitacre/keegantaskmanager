@@ -161,14 +161,14 @@
       width: 90%; max-width: 320px;
       background: rgba(255,255,255,0.42);
       backdrop-filter: blur(28px) saturate(210%); -webkit-backdrop-filter: blur(28px) saturate(210%);
-      box-shadow: 0 22px 48px -12px rgba(0,0,0,0.144), 0 4px 16px rgba(0,0,0,0.048), inset 0 1.5px 0 rgba(255,255,255,0.9);
+      box-shadow: 0 22px 48px -12px rgba(0,0,0,0.118), 0 4px 16px rgba(0,0,0,0.048), inset 0 1.5px 0 rgba(255,255,255,0.9);
       border: 1px solid rgba(255,255,255,0.65);
       border-radius: 36px; padding: 6px;
       display: flex; align-items: center; justify-content: space-between;
     }
     [data-theme="dark"] .glass-panel {
       background: rgba(24,24,26,0.42);
-      box-shadow: 0 22px 48px -12px rgba(0,0,0,0.496), 0 4px 16px rgba(0,0,0,0.176), inset 0 1px 0 rgba(255,255,255,0.07);
+      box-shadow: 0 22px 48px -12px rgba(0,0,0,0.408), 0 4px 16px rgba(0,0,0,0.176), inset 0 1px 0 rgba(255,255,255,0.07);
       border: 1px solid rgba(255,255,255,0.09);
     }
 
@@ -273,12 +273,12 @@
       backdrop-filter: blur(28px) saturate(210%); -webkit-backdrop-filter: blur(28px) saturate(210%);
       border-radius: 99px;
       padding: 10px 16px; display: flex; align-items: center; gap: 12px;
-      box-shadow: 0 22px 48px -12px rgba(0,0,0,0.144), 0 4px 16px rgba(0,0,0,0.048);
+      box-shadow: 0 22px 48px -12px rgba(0,0,0,0.118), 0 4px 16px rgba(0,0,0,0.048);
       border: 1px solid rgba(255,255,255,0.65); z-index: 40;
     }
     [data-theme="dark"] #quickAddWrap {
       background: rgba(24,24,26,0.42);
-      box-shadow: 0 22px 48px -12px rgba(0,0,0,0.496), 0 4px 16px rgba(0,0,0,0.176);
+      box-shadow: 0 22px 48px -12px rgba(0,0,0,0.408), 0 4px 16px rgba(0,0,0,0.176);
       border: 1px solid rgba(255,255,255,0.09);
     }
     #quickAddWrap .quick-add-row { flex: 1; display: flex; align-items: center; gap: 12px; background: transparent; border: none; padding: 0; }
@@ -501,18 +501,18 @@
       <div id="scheduleTicks" aria-hidden="true"></div>
     </div>
     <div class="schedule-options">
-      <button type="button" class="sheet-btn" data-schedule="tomorrow">Tomorrow</button>
-      <button type="button" class="sheet-btn" data-schedule="monday">Next Monday</button>
-      <button type="button" class="sheet-btn" data-schedule="week">+1 week</button>
-      <button type="button" class="sheet-btn" data-schedule="month" hidden>+1 month</button>
+      <button type="button" class="sheet-btn action-pill" data-destination="1" data-schedule="tomorrow">Tomorrow</button>
+      <button type="button" class="sheet-btn action-pill" data-schedule="monday">Next Monday</button>
+      <button type="button" class="sheet-btn action-pill" data-schedule="week">+1 week</button>
+      <button type="button" class="sheet-btn action-pill" data-schedule="month" hidden>+1 month</button>
     </div>
     <form id="scheduleForm">
       <details id="scheduleCalendar">
-        <summary>Calendar</summary>
+        <summary class="action-pill" data-destination="0">Calendar</summary>
         <input class="input" id="scheduleDate" type="date" aria-label="Pick a calendar date">
       </details>
-      <button type="submit" class="sheet-btn primary" id="scheduleSave">Schedule</button>
-      <button type="button" class="sheet-btn" id="scheduleSomeday">Someday</button>
+      <button type="button" class="sheet-btn action-pill" id="scheduleSomeday" data-destination="2">Someday</button>
+      <button type="submit" class="sheet-btn action-pill" id="scheduleSave" data-destination="0">Schedule</button>
     </form>
   </section>
 
