@@ -29,7 +29,7 @@
   width: 58px; height: 58px;
   background: var(--text-1); color: var(--bg-canvas);
   transform: translateY(-20px) rotate(3deg);
-  box-shadow: 0 10px 24px rgba(0,0,0,0.25);
+  box-shadow: var(--shadow-floating);
 }
 .nav-btn svg {
   width: 24px; height: 24px;
@@ -85,32 +85,28 @@
 .task-meta.has-scheduled-date { flex-wrap: wrap; }
 .task-meta:not(:empty) { margin-top: 2px; }
 .task-meta .due { margin: 0; font: inherit; flex-shrink: 0; }
-.task-meta .cat { display: inline-block; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: inherit; }
+.task-meta:has(.cat) { opacity: 1; }
+.task-meta .cat {
+  display: inline-block; min-width: 0; overflow: hidden; text-overflow: ellipsis;
+  padding: 1px 7px; border-radius: 99px; background: var(--category-tint);
+  color: color-mix(in srgb, var(--category-color) 72%, var(--text-1));
+  font-size: 12px; line-height: 1.35;
+}
 .category-choice { display: inline-flex; align-items: center; gap: 6px; }
 .task-category-picker { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
 .task-category-picker .sheet-label, .task-category-picker .chip-row { margin: 0; }
 .task-category-picker .s-chip { padding: 6px 10px; font-size: 13px; }
-.task-meta .cat::before { display: inline-block; vertical-align: 1px; width: 5px; height: 5px; margin-right: 4px; box-shadow: none; }
+.task-meta .cat::before { width: 5px; height: 5px; margin-right: 4px; vertical-align: 1px; background: currentColor; }
 :root:not(.desktop-workspace) #taskScroll .section > div {
   border-top-color: color-mix(in srgb, var(--border), var(--bg-surface) 30%);
-  box-shadow: 0 5px 16px -7px rgb(0 0 0 / .16), 0 1px 3px rgb(0 0 0 / .045);
 }
-:root:not(.desktop-workspace) #taskScroll .task-wrap { border-bottom-color: transparent; }
-:root:not(.desktop-workspace) #taskScroll .task-wrap:not(:last-child, .swipe-lifted, .leaving)::before {
+.task-wrap:not(:last-child, .swipe-lifted, .leaving, .is-drag-source)::before {
   content: ''; position: absolute; inset: auto 16px 0; z-index: 2;
   height: 0.5px; background: var(--border); pointer-events: none;
 }
 :root:not(.desktop-workspace) #taskScroll .task { min-height: 60px; padding: 16px; }
 :root:not(.desktop-workspace) #taskScroll .task-title { font-size: 17px; line-height: 1.28; font-weight: 540; }
 :root:not(.desktop-workspace) #taskScroll .task-meta { font-size: 13px; }
-:root:not(.desktop-workspace) #taskScroll .task-meta:has(.cat) { opacity: 1; }
-:root:not(.desktop-workspace) #taskScroll .task-meta .cat {
-  padding: 2px 7px; border-radius: 99px;
-  background: var(--category-tint);
-  color: color-mix(in srgb, var(--category-color) 72%, var(--text-1));
-  font-size: 12px; line-height: 1.35;
-}
-:root:not(.desktop-workspace) #taskScroll .task-meta .cat::before { background: currentColor; }
 .task-repeat { flex-shrink: 0; }
 .task-reorder {
   display: grid; place-items: center; width: 38px; height: 38px; flex: 0 0 38px;
@@ -349,7 +345,7 @@
   [data-theme="dark"] .nav-btn:not(.active):hover { background: rgba(255,255,255,0.06); }
   .nav-btn.active {
     width: 48px; height: 48px; transform: translateX(14px) rotate(3deg);
-    background: var(--text-1); color: var(--bg-canvas); box-shadow: 0 8px 20px rgba(0,0,0,0.2);
+    background: var(--text-1); color: var(--bg-canvas);
   }
   .nav-btn.active:active { transform: translateX(14px) scale(0.9) rotate(3deg); }
   .nav-btn svg { width: 22px; height: 22px; }
@@ -446,7 +442,7 @@
 
   .header-actions { display: none; }
   #quickActionsBtn { display: grid; place-items: center; }
-  .nav-btn.active { touch-action: none; box-shadow: 0 10px 24px rgba(0,0,0,.20); }
+  .nav-btn.active { touch-action: none; }
 
   #quickActions {
     color: var(--text-1);
@@ -454,12 +450,11 @@
     background: rgba(250,250,254,.82);
     -webkit-backdrop-filter: blur(28px) saturate(170%);
     backdrop-filter: blur(28px) saturate(170%);
-    box-shadow: 0 10px 24px -12px rgba(0,0,0,.272), inset 0 1px 0 rgba(255,255,255,.7);
+    box-shadow: var(--shadow-floating), var(--glass-highlight);
   }
   [data-theme="dark"] #quickActions {
     border-color: rgba(255,255,255,.15);
     background: rgba(31,31,35,.88);
-    box-shadow: 0 12px 26px -8px rgba(0,0,0,.52), inset 0 1px 0 rgba(255,255,255,.05);
   }
   #quickActions {
     display: block; position: absolute; left: 50%; bottom: calc(100% + 26px);
