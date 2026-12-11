@@ -663,7 +663,13 @@ function attachSwipe(wrap, row, id, left, right) {
   }
 
   row.addEventListener('pointerdown', event => {
-    if (event.pointerType === 'mouse' || !event.isPrimary || committed || event.target.closest('.task-cb, .task-move, .task-link')) return;
+    if (event.pointerType === 'mouse' || !event.isPrimary || committed || event.target.closest('.task-move, .task-link')) return;
+    const checkbox = event.target.closest('.task-cb');
+    if (checkbox) {
+      const { left, right, top, bottom } = checkbox.getBoundingClientRect();
+      // Touch target expansion can route a swipe from beside the checkbox to its button.
+      if (event.clientX >= left && event.clientX <= right && event.clientY >= top && event.clientY <= bottom) return;
+    }
     closeRowGesture();
     pointer = event.pointerId;
     startX = event.clientX;
