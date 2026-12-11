@@ -691,25 +691,6 @@
   #quickAddDestination svg { width: 10px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
   .quick-destination:has(#destinationPicker:not([inert])) #quickAddDestination { opacity: 0; }
 
-  [data-destination="0"], #quickAddDestination:not([data-destination]) {
-    --destination-fill: #e6f0fc; --destination-ink: #12599e; --destination-edge: #bcd7f4;
-  }
-  [data-destination="1"] {
-    --destination-fill: #fff4d5; --destination-ink: #795600; --destination-edge: #ead796;
-  }
-  [data-destination="2"] {
-    --destination-fill: #feecdf; --destination-ink: #923f15; --destination-edge: #efc8a9;
-  }
-  [data-theme="dark"] :is([data-destination="0"], #quickAddDestination:not([data-destination])) {
-    --destination-fill: #172b42; --destination-ink: #a9d2ff; --destination-edge: #315777;
-  }
-  [data-theme="dark"] [data-destination="1"] {
-    --destination-fill: #362d18; --destination-ink: #f9d986; --destination-edge: #64502a;
-  }
-  [data-theme="dark"] [data-destination="2"] {
-    --destination-fill: #39261c; --destination-ink: #ffc09b; --destination-edge: #6f4731;
-  }
-
   #destinationPicker {
     position: absolute; z-index: 1; inset: 50% 0 auto; height: 0; perspective: 185px;
     visibility: hidden; pointer-events: none; transition: visibility 0s linear .2s;
@@ -739,39 +720,106 @@
 }
 
 
-#rowGestureShade { position: fixed; inset: 0; z-index: 128; background: rgba(0,0,0,.19); }
+[data-destination="0"], #quickAddDestination:not([data-destination]) {
+  --destination-fill: #e6f0fc; --destination-ink: #12599e; --destination-edge: #bcd7f4;
+}
+[data-destination="1"] {
+  --destination-fill: #fff4d5; --destination-ink: #795600; --destination-edge: #ead796;
+}
+[data-destination="2"] {
+  --destination-fill: #feecdf; --destination-ink: #923f15; --destination-edge: #efc8a9;
+}
+[data-theme="dark"] :is([data-destination="0"], #quickAddDestination:not([data-destination])) {
+  --destination-fill: #172b42; --destination-ink: #a9d2ff; --destination-edge: #315777;
+}
+[data-theme="dark"] [data-destination="1"] {
+  --destination-fill: #362d18; --destination-ink: #f9d986; --destination-edge: #64502a;
+}
+[data-theme="dark"] [data-destination="2"] {
+  --destination-fill: #39261c; --destination-ink: #ffc09b; --destination-edge: #6f4731;
+}
+
+
+.swipe-hint.scheduling {
+  color: var(--destination-ink); background: var(--destination-fill);
+}
+
+#rowGestureShade { position: fixed; inset: 0; z-index: 128; background: rgba(0,0,0,.21); }
 #rowGestureMenu {
-  position: fixed; z-index: 129; display: grid; gap: 6px; padding: 7px;
-  color: var(--text-1); background: var(--bg-surface); border: 1px solid var(--border);
-  border-radius: 19px; box-shadow: 0 8px 20px rgba(0,0,0,.21);
+  position: fixed; z-index: 129; display: grid; isolation: isolate;
+  color: var(--text-1); background: rgba(248,249,253,.83);
+  border: 1px solid rgba(255,255,255,.77);
+  backdrop-filter: blur(24px) saturate(155%);
+  -webkit-backdrop-filter: blur(24px) saturate(155%);
+  box-shadow: 0 12px 26px -11px rgba(0,0,0,.28), inset 0 1px 0 rgba(255,255,255,.38);
+}
+[data-theme="dark"] #rowGestureMenu {
+  background: rgba(30,31,35,.79); border-color: rgba(255,255,255,.13);
+  box-shadow: 0 14px 30px -10px rgba(0,0,0,.52), inset 0 1px 0 rgba(255,255,255,.05);
 }
 #rowGestureMenu[data-kind="schedule"] {
   width: min(320px, calc(100vw - 16px)); grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 5px; padding: 5px; border-radius: 99px;
+}
+#rowGestureMenu[data-kind="schedule"] button {
+  min-height: 38px; border-radius: 99px; padding: 0 6px;
+  color: var(--destination-ink); background: var(--destination-fill); border: 1px solid var(--destination-edge);
+  font-size: 11px; white-space: nowrap;
+}
+#rowGestureMenu[data-kind="schedule"] button.gesture-target {
+  border-color: currentColor;
+  box-shadow: inset 0 0 0 1px currentColor;
 }
 #rowGestureMenu[data-kind="hold"] {
-  width: min(264px, calc(100vw - 16px)); height: 155px;
-  grid-template-columns: repeat(3, minmax(0, 1fr)); grid-template-rows: 1fr 1fr;
+  width: min(264px, calc(100vw - 16px));
+  grid-template-columns: repeat(3, minmax(0, 1fr)); grid-template-rows: 63px 63px;
+  padding: 11px 8px 9px; border-radius: 30px;
 }
 #rowGestureMenu[data-kind="hold"] button:first-child { grid-area: 1 / 2; }
 #rowGestureMenu[data-kind="hold"] button:nth-child(2) { grid-area: 2 / 1; }
 #rowGestureMenu[data-kind="hold"] button:nth-child(3) { grid-area: 2 / 3; }
 #rowGestureMenu button {
-  display: grid; place-items: center; align-content: center; gap: 4px; min-height: 44px;
-  padding: 4px 3px; background: var(--bg-input); color: inherit;
-  border: 1px solid transparent; border-radius: 11px; cursor: pointer;
-  font: inherit; font-size: 12px; font-weight: 650;
+  display: grid; place-items: center; align-content: center; gap: 4px;
+  padding: 3px; background: transparent; color: inherit; border: 0;
+  border-radius: 15px; cursor: pointer; font: inherit; font-size: 11px; font-weight: 640;
+  transition: background-color .13s ease, border-color .13s ease, box-shadow .13s ease, transform .16s ease-out;
 }
-#rowGestureMenu button svg {
+#rowGestureMenu button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.row-gesture-icon {
+  display: grid; place-items: center; width: 42px; height: 42px; border-radius: 50%;
+  border: 1px solid var(--border-md); background: var(--bg-surface);
+  transition: transform .16s ease-out, background-color .13s ease, border-color .13s ease;
+}
+[data-theme="dark"] .row-gesture-icon { background: #2e3036; }
+.row-gesture-icon svg {
   fill: none; stroke: currentColor; stroke-width: 1.8;
-  stroke-linecap: round; stroke-linejoin: round; width: 17px; height: 17px;
+  stroke-linecap: round; stroke-linejoin: round; width: 18px; height: 18px;
 }
-#rowGestureMenu button.gesture-target {
-  color: var(--accent); background: var(--accent-faded); border-color: currentColor;
+.row-gesture-hub {
+  grid-area: 2 / 2; align-self: start; justify-self: center; position: relative;
+  display: grid; place-items: center; width: 42px; height: 42px; margin-top: 4px;
+  border-radius: 50%; border: 1px solid var(--border-md);
+  background: var(--bg-input); color: var(--text-2); pointer-events: none;
+}
+.row-gesture-hub::before {
+  content: ''; position: absolute; z-index: -1; top: 50%; left: 50%; width: 132px;
+  border-top: 1px dashed var(--border-md); transform: translateX(-50%);
+}
+.row-gesture-hub::after {
+  content: ''; width: 13px; height: 13px; border-radius: 50%; border: 1.5px solid currentColor;
+}
+#rowGestureMenu[data-kind="hold"] button.gesture-target { color: var(--accent); }
+#rowGestureMenu[data-kind="hold"] button.gesture-target .row-gesture-icon {
+  border-color: currentColor; background: var(--accent-faded); transform: scale(1.1);
 }
 @media (pointer: coarse) {
   .task.swipeable { -webkit-touch-callout: none; }
 }
 @media (prefers-reduced-motion: no-preference) {
-  #rowGestureMenu, #rowGestureShade { animation: row-gesture-in .13s ease-out both; }
+  #rowGestureMenu, #rowGestureShade { animation: row-gesture-in .16s ease-out both; }
   @keyframes row-gesture-in { from { opacity: 0; } to { opacity: 1; } }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #rowGestureMenu button, .row-gesture-icon { transition: none; }
 }
