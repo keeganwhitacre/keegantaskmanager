@@ -132,7 +132,41 @@
 .swipe-hint.tomorrow { color: #fff; background: #17625b; }
 
 .schedule-options { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
-.schedule-options .sheet-btn { margin: 0; padding: 12px 4px; font-size: 14px; }
+.schedule-options .sheet-btn { margin: 0; padding: 12px 4px; font-size: 13px; min-height: 44px; border-radius: 24px; }
+#scheduleTaskName {
+  margin: 0; padding: 12px 16px; border-radius: 16px; background: var(--bg-input);
+  font-weight: 650; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+}
+.schedule-readout { display: grid; gap: 4px; text-align: center; padding: 16px 0 6px; }
+.schedule-readout strong { font-size: clamp(25px, 7vw, 34px); line-height: 1.1; }
+#scheduleDay { color: var(--text-2); font-size: 14px; font-variant-numeric: tabular-nums; }
+#scheduleRuler {
+  position: relative; display: grid; place-items: center; height: 83px; margin-bottom: 8px;
+  overflow: hidden; touch-action: none; cursor: ew-resize; user-select: none;
+  -webkit-mask-image: linear-gradient(to right, transparent, #000 17%, #000 83%, transparent);
+  mask-image: linear-gradient(to right, transparent, #000 17%, #000 83%, transparent);
+}
+#scheduleRuler::before {
+  position: absolute; top: 8px; left: 50%; transform: translateX(-50%); content: '';
+  border-inline: 5px solid transparent; border-top: 6px solid var(--text-1);
+}
+#scheduleRuler:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: 16px; }
+#scheduleTicks { display: flex; width: max-content; position: absolute; top: 20px; }
+#scheduleTicks span {
+  position: relative; display: grid; justify-items: center; gap: 7px; width: 52px;
+  color: var(--text-2); font-size: 12px;
+}
+#scheduleTicks span::before { content: ''; width: 1px; height: 26px; background: var(--text-3); opacity: .65; }
+#scheduleTicks span::after {
+  content: ''; position: absolute; left: 0; top: 11px; width: 1px; height: 15px;
+  background: var(--text-3); opacity: .44;
+}
+#scheduleTicks .selected { color: var(--text-1); font-weight: 700; }
+#scheduleTicks .selected::before { background: var(--text-1); width: 2px; opacity: 1; }
+#scheduleTicks .outside { visibility: hidden; }
+#scheduleCalendar { margin-top: 10px; }
+#scheduleCalendar summary { cursor: pointer; color: var(--text-2); padding: 8px 2px; font-size: 13px; }
+#scheduleCalendar .input { margin-top: 4px; }
 #scheduleForm .sheet-label { display: block; }
 #scheduleForm .sheet-btn { margin-top: 0; }
 
@@ -650,6 +684,22 @@
   }
   #closeQuickActions::after { content: ''; width: 23px; height: 3px; border-radius: 3px; background: var(--text-3); opacity: .65; }
   #quickActionItems { display: flex; }
+  #quickActionChildren {
+    position: absolute; inset: auto 8px calc(100% + 8px);
+    display: flex; gap: 4px; padding: 5px; border: 1px solid var(--destination-glass-rim);
+    border-radius: 24px; background: var(--destination-glass);
+    box-shadow: 0 9px 18px -9px var(--destination-glass-shadow);
+    -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px);
+  }
+  .quick-child {
+    flex: 1; min-height: 44px; border: 0; border-radius: 20px; background: transparent;
+    color: var(--text-1); font: inherit; font-size: 13px; font-weight: 650; cursor: pointer;
+  }
+  .quick-child:is(.gesture-target, [aria-pressed="true"]) { background: var(--accent-faded); color: var(--accent); }
+  @media (prefers-reduced-motion: no-preference) {
+    #quickActionChildren:not([hidden]) { animation: quick-children-in .14s ease-out both; }
+    @keyframes quick-children-in { from { opacity: 0; transform: translateY(5px); } }
+  }
   .quick-action {
     flex: 1; min-width: 0; display: grid; place-items: center; gap: 5px;
     padding: 3px 0; border: 0; background: transparent; color: var(--text-1); cursor: pointer;
@@ -662,8 +712,8 @@
     transition: transform .18s cubic-bezier(.2,.8,.3,1), background-color .15s ease;
   }
   .quick-action:active svg { transform: scale(.88); }
-  .quick-action.gesture-target { color: var(--accent); }
-  .quick-action.gesture-target svg { transform: scale(1.09); background: var(--accent-faded); }
+  .quick-action:is(.gesture-target, [data-child-open]) { color: var(--accent); }
+  .quick-action:is(.gesture-target, [data-child-open]) svg { transform: scale(1.09); background: var(--accent-faded); }
   .quick-action:is([aria-expanded="true"], [aria-pressed="true"]) { color: var(--accent); }
   .quick-action:is([aria-expanded="true"], [aria-pressed="true"]) svg { background: var(--accent-faded); }
   #quickActions #filterRow { margin: 8px 4px 0; padding: 8px 0 0; border-top: .5px solid var(--border-md); }
@@ -788,7 +838,7 @@
 }
 #rowGestureMenu[data-kind="hold"] {
   width: min(220px, calc(100vw - 16px));
-  grid-template-columns: repeat(3, minmax(0, 1fr)); grid-template-rows: 65px 64px;
+  grid-template-columns: repeat(3, minmax(0, 1fr)); grid-template-rows: 65px 64px 64px;
   padding: 5px 6px 4px;
   --hold-surface: rgba(252,253,255,.94);
   --hold-edge: rgba(255,255,255,.78);
@@ -801,7 +851,9 @@
 }
 #rowGestureMenu[data-kind="hold"] button:first-child { grid-area: 1 / 2; }
 #rowGestureMenu[data-kind="hold"] button:nth-child(2) { grid-area: 2 / 1; }
-#rowGestureMenu[data-kind="hold"] button:nth-child(3) { grid-area: 2 / 3; }
+#rowGestureMenu[data-kind="hold"] button:nth-child(3):not(.gesture-danger) { grid-area: 2 / 3; }
+#rowGestureMenu[data-kind="hold"] .gesture-danger { grid-area: 3 / 2; color: #b4232a; }
+[data-theme="dark"] #rowGestureMenu[data-kind="hold"] .gesture-danger { color: #ff9c9f; }
 #rowGestureMenu button {
   display: grid; place-items: center; align-content: center; gap: 4px;
   padding: 3px; background: transparent; color: inherit; border: 0;
@@ -850,6 +902,12 @@
 #rowGestureMenu[data-kind="hold"] button.gesture-target .row-gesture-icon {
   box-shadow: 0 0 0 4px rgba(28,128,238,.23), 0 5px 14px rgba(11,102,203,.28);
   transform: scale(1.08);
+}
+#rowGestureMenu[data-kind="hold"] .gesture-danger.gesture-target {
+  color: #fff; --hold-surface: #b4232a; --hold-edge: #b4232a;
+}
+#rowGestureMenu[data-kind="hold"] .gesture-danger.gesture-target .row-gesture-icon {
+  box-shadow: 0 0 0 4px rgba(216,49,55,.23), 0 5px 14px rgba(113,20,26,.30);
 }
 @media (pointer: coarse) {
   .task.swipeable { -webkit-touch-callout: none; }
