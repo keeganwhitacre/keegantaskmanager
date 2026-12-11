@@ -1,4 +1,4 @@
-const CACHE_VERSION = 'kw-v35';
+const CACHE_VERSION = 'kw-v36';
 const entry = new URL('./', self.registration.scope);
 const assets = ['./', 'index.html', 'manifest.json', 'favicon.png', 'icon-192.png', 'icon-512.png',
   'desktop-shell.css', 'app.js', 'state.js', 'sync.js'].map(path => new URL(path, entry).href);
