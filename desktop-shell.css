@@ -102,7 +102,7 @@
 }
 .task-wrap:not(:last-child, .swipe-lifted, .leaving, .is-drag-source)::before {
   content: ''; position: absolute; inset: auto 16px 0; z-index: 2;
-  height: 0.5px; background: var(--border); pointer-events: none;
+  height: var(--task-divider-height, 0.5px); background: var(--border); pointer-events: none;
 }
 :root:not(.desktop-workspace) #taskScroll .task { min-height: 60px; padding: 16px; }
 :root:not(.desktop-workspace) #taskScroll .task-title { font-size: 17px; line-height: 1.28; font-weight: 540; }
@@ -529,6 +529,7 @@
     transition: transform .18s cubic-bezier(.2,.8,.3,1), background-color .15s ease;
   }
   .quick-action:active svg { transform: scale(.88); }
+  .quick-action:disabled { opacity: .42; cursor: default; }
   .quick-action:is(.gesture-target, [data-child-open]) { color: var(--accent); }
   .quick-action:is(.gesture-target, [data-child-open]) svg { transform: scale(1.09); background: var(--accent-faded); }
   .quick-action:is([aria-expanded="true"], [aria-pressed="true"]) { color: var(--accent); }

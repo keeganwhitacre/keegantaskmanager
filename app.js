@@ -909,7 +909,11 @@ function render(afterDeparture = false) {
     tasks.sort((a, b) => (upcomingDate(a) || '9999').localeCompare(upcomingDate(b) || '9999'));
   }
 
-  byId('reorderBtn').hidden = currentView !== 'today' || (tasks.length < 2 && !editingOrder);
+  const reorder = byId('reorderBtn');
+  reorder.hidden = currentView !== 'today';
+  reorder.disabled = tasks.length < 2 && !editingOrder;
+  mobileReorder.hidden = reorder.hidden;
+  mobileReorder.disabled = reorder.disabled;
   updateFilters();
   const wasCompleted = displayedCompletion;
   displayedCompletion = false;
@@ -1554,6 +1558,8 @@ for (const [id, label] of [
   actionItems.append(action);
 }
 const mobileFilter = actionItems.querySelector('[data-action="filterBtn"]');
+const mobileReorder = actionItems.querySelector('[data-action="reorderBtn"]');
+mobileReorder.setAttribute('aria-description', 'Available with at least two visible Today tasks');
 const mobileSettings = actionItems.querySelector('[data-action="settingsBtn"]');
 const filterHome = filterRow.parentElement;
 
@@ -1652,9 +1658,9 @@ let dockHoveredParent;
 function dockActionAt(x, y) {
   if (quickActions.inert) return null;
   const previous = quickActions.querySelector('.gesture-target');
-  if (previous && withinGestureTarget(previous, x, y, 5)) return previous;
+  if (previous && !previous.disabled && withinGestureTarget(previous, x, y, 5)) return previous;
   const target = document.elementFromPoint(x, y)?.closest('.quick-action, .quick-child');
-  return target && quickActions.contains(target) ? target : null;
+  return target && !target.disabled && quickActions.contains(target) ? target : null;
 }
 
 function showDockChildren(parent) {
@@ -1856,7 +1862,7 @@ function toggleCategoryFilter(focusOptions = false) {
 }
 
 function toggleReorder() {
-  if (byId('reorderBtn').hidden) return;
+  if (byId('reorderBtn').hidden || byId('reorderBtn').disabled) return;
   setReorderMode(!editingOrder);
   render();
 }
