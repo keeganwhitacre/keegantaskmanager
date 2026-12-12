@@ -15,6 +15,7 @@ const rowGestureShade = byId('rowGestureShade');
 const desktopWorkspace = matchMedia('(min-width: 768px) and (pointer: fine)');
 const tasksView = byId('tasksView');
 const nav = document.querySelector('.glass-nav-wrap');
+const dock = nav.querySelector('.glass-panel');
 const mobileLayout = matchMedia('(max-width: 767px)');
 const quickActions = byId('quickActions');
 const quickActionsBtn = byId('quickActionsBtn');
@@ -1227,40 +1228,54 @@ function saveSchedule(date) {
   closeSheet();
   if (task) {
     if (currentView === 'upcoming' && !reducedMotion.matches) swipeArrivals.add(id);
-    pulseSwipeTab('upcoming');
+    const returning = morphSurface.dataset.morph === 'sheet' && controlMorph;
+    if (returning) returning.finished.then(() => pulseSwipeTab('upcoming'), () => {});
+    else pulseSwipeTab('upcoming');
     performTaskAction(id, date ? 'schedule' : 'someday', 0, date);
   }
 }
 
 function openSheet(id, focusId) {
+  const sheet = byId(id);
+  const dockSheet = mobileLayout.matches && sheet.classList.contains('dock-sheet');
+  const morph = dockSheet && !reducedMotion.matches;
+  const from = morph ? (morphSurface.dataset.morph === 'sheet' && !morphSurface.hidden
+    ? quickSurfaceFrame(morphSurface) : dockSurfaceFrame()) : null;
   desktop?.closeSchedule(false);
   closeRowGesture();
   setQuickActions(false, false);
   setDestinationPicker(false);
   previousFocus = document.activeElement;
-  openedSheet = byId(id);
-  byId('overlay').hidden = false;
-  byId('overlay').classList.add('open');
-  byId('overlay').classList.toggle('schedule-backdrop', id === 'scheduleSheet');
+  openedSheet = sheet;
+  if (dockSheet) nav.classList.remove('nav-scrolled-away');
+  setSheetBackdrop(true, dockSheet, id === 'scheduleSheet');
   tasksView.inert = true;
   nav.inert = true;
   openedSheet.inert = false;
   openedSheet.classList.add('open');
   openedSheet.scrollTop = 0;
+  if (morph) startControlMorph(from, quickSurfaceFrame(sheet), { sheet: true, reveal: sheet });
   byId(focusId).focus({ preventScroll: true });
 }
 
 function closeSheet() {
   if (!openedSheet) { desktop?.closeSchedule(); return; }
-  if (openedSheet.contains(document.activeElement)) document.activeElement.blur();
-  openedSheet.classList.remove('open', 'dragging');
-  openedSheet.style.transform = '';
-  openedSheet.inert = true;
+  const sheet = openedSheet;
+  const dockSheet = mobileLayout.matches && sheet.classList.contains('dock-sheet');
+  const morph = dockSheet && !reducedMotion.matches && !sheet.style.getPropertyValue('--sheet-keyboard-inset');
+  const from = morph ? quickSurfaceFrame(morphSurface.dataset.morph === 'sheet' && !morphSurface.hidden ? morphSurface : sheet) : null;
+  stopControlMorph();
+  if (sheet.contains(document.activeElement)) document.activeElement.blur();
+  sheet.classList.remove('open', 'dragging');
+  sheet.style.transform = '';
+  sheet.style.removeProperty('--sheet-keyboard-inset');
+  sheet.style.removeProperty('--sheet-visible-height');
+  sheet.inert = true;
   openedSheet = null;
-  byId('overlay').classList.remove('open', 'schedule-backdrop');
-  byId('overlay').hidden = true;
+  setSheetBackdrop(false, dockSheet);
   tasksView.inert = false;
   nav.inert = false;
+  if (morph) startControlMorph(from, dockSurfaceFrame(), { sheet: true });
   if (previousFocus?.isConnected && previousFocus !== document.body && !previousFocus.matches('input, textarea, select')) {
     previousFocus.focus({ preventScroll: true });
   } else if (previousFocus?.closest('.task-wrap')) {
@@ -1564,6 +1579,8 @@ const mobileSettings = actionItems.querySelector('[data-action="settingsBtn"]');
 const filterHome = filterRow.parentElement;
 
 let controlMorph;
+let controlReveal;
+let backdropMotion;
 
 function quickSurfaceFrame(element) {
   const { top, left, width, height } = element.getBoundingClientRect();
@@ -1577,19 +1594,65 @@ function quickSurfaceFrame(element) {
 function stopControlMorph() {
   if (!controlMorph) return;
   controlMorph.cancel();
+  controlReveal?.cancel();
   controlMorph = null;
+  controlReveal = null;
   morphSurface.hidden = true;
+  delete morphSurface.dataset.morph;
   document.body.classList.remove('quick-controls-morphing');
 }
 
-function startControlMorph(from, to) {
+function dockSurfaceFrame() {
+  const frame = quickSurfaceFrame(dock);
+  const transform = getComputedStyle(nav).transform;
+  if (transform !== 'none') frame.top = parseFloat(frame.top) - new DOMMatrixReadOnly(transform).m42 + 'px';
+  return frame;
+}
+
+function setSheetBackdrop(open, dockSheet, schedule = false) {
+  const overlay = byId('overlay');
+  const opacity = overlay.hidden ? 0 : Number(getComputedStyle(overlay).opacity);
+  backdropMotion?.cancel();
+  backdropMotion = null;
+  overlay.classList.toggle('open', open);
+  if (open) {
+    overlay.classList.toggle('dock-sheet-backdrop', dockSheet);
+    overlay.classList.toggle('schedule-backdrop', schedule);
+  }
+  const hideBackdrop = () => {
+    overlay.hidden = true;
+    overlay.classList.remove('dock-sheet-backdrop', 'schedule-backdrop');
+  };
+  if (dockSheet && !reducedMotion.matches) {
+    overlay.hidden = false;
+    backdropMotion = overlay.animate([{ opacity }, { opacity: open ? 1 : 0 }], { duration: 200, easing: 'ease-out' });
+    backdropMotion.onfinish = () => {
+      backdropMotion = null;
+      if (!open) hideBackdrop();
+    };
+  } else if (open) overlay.hidden = false;
+  else hideBackdrop();
+}
+
+function startControlMorph(from, to, { sheet = false, reveal = null } = {}) {
   morphSurface.hidden = false;
-  document.body.classList.add('quick-controls-morphing');
+  if (sheet) morphSurface.dataset.morph = 'sheet';
+  else document.body.classList.add('quick-controls-morphing');
+  const duration = sheet ? 255 : 245;
   const animation = morphSurface.animate([from, to], {
-    duration: 245, easing: 'cubic-bezier(.22,.76,.26,1)', fill: 'both',
+    duration, easing: 'cubic-bezier(.22,.82,.25,1)', fill: 'both',
   });
+  if (reveal) controlReveal = reveal.animate([{ opacity: 0 }, { opacity: 0, offset: .25 }, { opacity: 1 }], { duration, fill: 'both' });
   controlMorph = animation;
-  animation.onfinish = () => { if (controlMorph === animation) stopControlMorph(); };
+  animation.onfinish = () => {
+    if (controlMorph !== animation) return;
+    stopControlMorph();
+    if (sheet && !reveal && !openedSheet && !reducedMotion.matches) {
+      for (const slot of dock.querySelectorAll('.nav-slot')) {
+        slot.animate([{ opacity: .35 }, { opacity: 1 }], { duration: 105, easing: 'ease-out' });
+      }
+    }
+  };
 }
 
 function setQuickActions(open, animate = true) {
@@ -2296,6 +2359,17 @@ function updateComposerViewport() {
   const visibleBottom = viewportHeight + offsetTop;
   const unzoomed = Math.abs((visualViewport?.scale ?? 1) - 1) < .05;
   const coveredHeight = Math.max(clientHeight - visibleBottom, restingViewportHeight - viewportHeight);
+  if (openedSheet?.classList.contains('dock-sheet') && mobileLayout.matches) {
+    const sheetKeyboard = unzoomed && coveredHeight > 105;
+    if (sheetKeyboard) {
+      if (morphSurface.dataset.morph === 'sheet') stopControlMorph();
+      openedSheet.style.setProperty('--sheet-keyboard-inset', Math.max(0, clientHeight - visibleBottom) + 'px');
+      openedSheet.style.setProperty('--sheet-visible-height', Math.floor(viewportHeight - 24) + 'px');
+    } else {
+      openedSheet.style.removeProperty('--sheet-keyboard-inset');
+      openedSheet.style.removeProperty('--sheet-visible-height');
+    }
+  }
   if (keyboardDismissal && (coveredHeight <= 24 || !mobileLayout.matches || openedSheet)) clearKeyboardDismissal();
   const keyboard = unzoomed && ((focused && coveredHeight > 105) || Boolean(keyboardDismissal));
 

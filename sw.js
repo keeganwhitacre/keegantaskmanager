@@ -1,4 +1,4 @@
-const CACHE_VERSION = 'kw-v52';
+const CACHE_VERSION = 'kw-v53';
 const entry = new URL('./', self.registration.scope);
 const assets = ['./', 'index.html', 'manifest.json', 'favicon.png', 'icon-192.png', 'icon-512.png',
   'launch/iphone-393-light.png', 'launch/iphone-393-dark.png',
