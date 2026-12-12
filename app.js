@@ -601,6 +601,10 @@ function attachSwipe(wrap, row, id, left, right) {
   let startX = 0;
   let startY = 0;
   let distance = 0;
+  let swipeStartedAt = 0;
+  let lastSwipeMoveAt = 0;
+  let swipeVelocity = 0;
+  let lastSwipeY = 0;
   let swiping = false;
   let blockedClick = false;
   let committed = false;
@@ -682,10 +686,13 @@ function attachSwipe(wrap, row, id, left, right) {
     startX = event.clientX;
     startY = event.clientY;
     distance = 0;
+    swipeStartedAt = lastSwipeMoveAt = event.timeStamp;
+    swipeVelocity = 0;
+    lastSwipeY = event.clientY;
     if (hasSchedule) {
       currentDestination = currentScheduleDestination(state.tasks.find(task => task.id === id));
       tomorrowThreshold = currentDestination === calendarDate(1) ? Infinity
-        : Math.max(130, Math.min(wrap.clientWidth * .46, 175));
+        : Math.max(112, Math.min(wrap.clientWidth * .40, 150));
     }
     swiping = false;
     blockedClick = false;
@@ -727,9 +734,13 @@ function attachSwipe(wrap, row, id, left, right) {
     if (event.pointerId !== pointer) return;
     const dx = event.clientX - startX;
     const dy = event.clientY - startY;
+    const verticalStep = event.clientY - lastSwipeY;
+    lastSwipeY = event.clientY;
     if (!holding && gestureRow === row && !steering && Math.abs(dy) > 14) {
       const tray = rowGestureMenu.getBoundingClientRect();
-      steering = tray.bottom <= startY ? dy < 0 : dy > 0;
+      const towardTray = tray.bottom <= startY ? dy < 0 : dy > 0;
+      const insideTray = event.clientY >= tray.top && event.clientY <= tray.bottom;
+      steering = towardTray && (insideTray || Math.abs(verticalStep) > Math.abs(dx - distance));
     }
     if (holding || steering) {
       if (!holding || Math.hypot(dx, dy) > 12) highlightRowGesture(event.clientX, event.clientY);
@@ -748,7 +759,12 @@ function attachSwipe(wrap, row, id, left, right) {
       blockedClick = true;
       row.setPointerCapture(event.pointerId);
     }
-    distance = (dx < 0 ? left : right) ? dx : 0;
+    const nextDistance = (dx < 0 ? left : right) ? dx : 0;
+    if (nextDistance !== distance) {
+      swipeVelocity = (nextDistance - distance) / Math.max(1, event.timeStamp - lastSwipeMoveAt);
+      lastSwipeMoveAt = event.timeStamp;
+    }
+    distance = nextDistance;
     const scheduling = distance > 0 && hasSchedule;
     const tomorrow = scheduling && distance >= tomorrowThreshold;
     if (scheduling && distance >= threshold && !tomorrow && gestureRow !== row) {
@@ -813,9 +829,13 @@ function attachSwipe(wrap, row, id, left, right) {
       return;
     }
     if (gestureRow === row && event.type !== 'pointerup') closeRowGesture();
-    const target = !steering && event.type === 'pointerup' && Math.abs(distance) >= threshold
-      ? distance < 0 ? left : right : null;
-    if (target && (target.action !== 'schedule' || distance >= tomorrowThreshold)) {
+    // A recent rightward flick can commit before the full travel threshold.
+    const flickedRight = distance >= 50 && event.timeStamp - lastSwipeMoveAt < 100
+      && swipeVelocity > 0 && Math.max(swipeVelocity, distance / Math.max(1, event.timeStamp - swipeStartedAt)) >= .6;
+    const tomorrow = hasSchedule && Number.isFinite(tomorrowThreshold) && (distance >= tomorrowThreshold || flickedRight);
+    const target = distance < 0 && -distance >= threshold ? left
+      : distance > 0 && (hasSchedule ? tomorrow : distance >= threshold) ? right : null;
+    if (target && !steering && event.type === 'pointerup') {
       if (gestureRow === row) closeRowGesture();
       commitSwipe(target.action, target.action === 'schedule' ? calendarDate(1) : undefined);
     } else {
