@@ -2,6 +2,7 @@
 .workspace-shortcuts, .workspace-capture-controls, .workspace-search-toggle { display: none; }
 
 .desktop-workspace {
+  --task-divider-height: 1px;
   --workspace-ease: cubic-bezier(.2,.8,.25,1.08);
   --column-surface: rgb(255 255 255 / .28);
   --column-sheen: rgb(255 255 255 / .60);
