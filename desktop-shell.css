@@ -147,7 +147,7 @@
   position: absolute; inset: 0; display: grid; grid-template-columns: min(70px, 30%) 1fr;
   align-items: center; justify-items: center; align-content: center; gap: 2px;
   opacity: 0; pointer-events: none; font-size: 10px; font-weight: 680;
-  --swipe-direction: 90deg; --swipe-glow-strength: 72%;
+  --swipe-direction: 90deg; --swipe-glow-strength: 52%;
   color: var(--destination-ink); border-radius: inherit;
   background:
     linear-gradient(180deg, var(--destination-glass-sheen), transparent 52%),
@@ -168,7 +168,7 @@
 }
 .swipe-hint svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.85; stroke-linecap: round; stroke-linejoin: round; }
 .swipe-hint.ready .swipe-glyph { transform: scale(1.08); }
-.swipe-hint.ready { --swipe-glow-strength: 100%; }
+.swipe-hint.ready { --swipe-glow-strength: 78%; }
 
 .nav-btn { --swipe-tab-ink: #12599e; --swipe-tab-fill: #b8d8ff; }
 [data-theme="dark"] .nav-btn { --swipe-tab-ink: #b9dcff; --swipe-tab-fill: #274e79; }
@@ -367,6 +367,9 @@
 /* iOS can restore or move focus without a keyboard interaction. */
 :root:not(.desktop-workspace, [data-keyboard-focus]) :focus {
   outline-color: transparent !important;
+}
+:root:not(.desktop-workspace, [data-keyboard-focus]) :is(#viewTitle, #closeQuickActions):focus {
+  outline: none !important;
 }
 
 .shortcut-list h3 {
@@ -587,7 +590,7 @@
   #quickAddWrap .quick-add-row { gap: 8px; }
   .quick-destination { display: block; position: relative; flex: 0 0 auto; }
   #quickAddDestination, #destinationPicker button {
-    height: 34px; width: 96px; padding: 0 6px; border: 1px solid var(--destination-glass-rim);
+    height: 34px; width: 96px; padding: 0 6px; border: 0;
     border-radius: 30px;
     background: linear-gradient(155deg, var(--destination-glass-sheen), transparent 65%), var(--destination-glass);
     box-shadow: inset 0 1px 0 var(--destination-glass-sheen), 0 5px 12px -6px var(--destination-glass-shadow);
@@ -597,7 +600,6 @@
   }
   #quickAddDestination, #destinationPicker button.preview {
     background-color: color-mix(in srgb, var(--destination-fill) 73%, var(--destination-glass));
-    border-color: color-mix(in srgb, var(--destination-ink) 20%, var(--destination-glass-rim));
   }
   #quickAddDestination svg { width: 10px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
   .quick-destination:has(#destinationPicker:not([inert])) #quickAddDestination { opacity: 0; }
@@ -701,12 +703,11 @@
 }
 #rowGestureMenu[data-kind="schedule"] {
   background: var(--destination-glass);
-  border: 1px solid var(--destination-glass-rim);
   backdrop-filter: blur(14px) saturate(145%);
   -webkit-backdrop-filter: blur(14px) saturate(145%);
-  box-shadow: 0 9px 18px -9px var(--destination-glass-shadow), inset 0 1px 0 var(--destination-glass-sheen);
+  box-shadow: var(--shadow-floating), var(--glass-highlight);
   width: min(342px, calc(100vw - 16px)); grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr);
-  gap: 3px; padding: 4px; border-radius: 99px;
+  gap: 4px; padding: 5px; border-radius: 99px;
 }
 :is(#rowGestureMenu[data-kind="hold"], #workspaceMarkingMenu) {
   --hold-surface: rgba(252,253,255,.94);
@@ -736,20 +737,17 @@
 }
 #rowGestureMenu button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 #rowGestureMenu[data-kind="schedule"] button {
-  display: flex; align-items: center; justify-content: center; gap: 4px;
+  display: flex; align-items: center; justify-content: center; gap: 5px;
   min-height: 44px; border-radius: 99px; padding: 0 4px;
-  --tray-glow-strength: 28%;
+  --tray-glow-strength: 10%;
   color: var(--destination-ink);
   background: linear-gradient(150deg,
     color-mix(in srgb, var(--destination-glow) var(--tray-glow-strength), var(--destination-fill)),
     var(--destination-fill) 78%);
-  border: 1px solid color-mix(in srgb, var(--destination-ink) 16%, transparent);
-  box-shadow: inset 0 1px 0 var(--destination-glass-sheen);
   white-space: nowrap;
 }
 #rowGestureMenu[data-kind="schedule"] button.gesture-target {
-  --tray-glow-strength: 76%;
-  border-color: color-mix(in srgb, var(--destination-ink) 42%, transparent);
+  --tray-glow-strength: 51%;
   transform: scale(1.025);
 }
 .row-gesture-icon {

@@ -432,9 +432,9 @@ function makeTaskRow(task, today, tomorrow, view = currentView, onDesktop = fals
     handle.setAttribute('aria-label', 'Reorder ' + title);
     attachReorder(wrap, handle);
   } else if (currentView === 'today') {
-    attachSwipe(wrap, row, task.id, { action: 'finish', label: 'Finish' }, { action: 'schedule', label: 'Pick a date' });
+    attachSwipe(wrap, row, task.id, { action: 'finish', label: 'Finish' }, { action: 'schedule', label: 'Schedule' });
   } else if (currentView === 'upcoming') {
-    attachSwipe(wrap, row, task.id, { action: 'today', label: 'Today' }, { action: 'schedule', label: 'Pick a date' });
+    attachSwipe(wrap, row, task.id, { action: 'today', label: 'Today' }, { action: 'schedule', label: 'Schedule' });
   } else {
     attachSwipe(wrap, row, task.id, null, { action: 'today', label: 'Today' });
   }
@@ -491,14 +491,17 @@ function openRowGesture(row, actions, x, y, kind) {
   const viewportHeight = document.documentElement.clientHeight;
   const viewportWidth = document.documentElement.clientWidth;
   const left = Math.max(8, Math.min(viewportWidth - width - 8, x - width / 2));
-  const rowBounds = row.getBoundingClientRect();
+  const rowBounds = directional ? row.getBoundingClientRect() : row.parentElement.getBoundingClientRect();
   const hubBounds = hub?.getBoundingClientRect();
   const anchor = hubBounds
     ? hubBounds.top - rowGestureMenu.getBoundingClientRect().top + hubBounds.height / 2
     : 0;
-  const top = directional ? y - anchor : rowBounds.top - height - 8;
-  const headerBottom = tasksView.querySelector('.header').getBoundingClientRect().bottom;
-  const fitTop = !directional && top < Math.max(8, headerBottom) ? rowBounds.bottom + 8 : top;
+  const bottomControls = composer.hidden ? nav : composer;
+  const usableBottom = Math.min(viewportHeight - 8, bottomControls.getBoundingClientRect().top - 6);
+  const below = rowBounds.bottom + 8;
+  const above = rowBounds.top - height - 8;
+  const scheduleTop = below + height <= usableBottom || above < 8 ? below : above;
+  const fitTop = directional ? y - anchor : scheduleTop;
   rowGestureMenu.style.left = left + 'px';
   rowGestureMenu.style.top = Math.max(8, Math.min(viewportHeight - height - 8, fitTop)) + 'px';
 }
@@ -627,6 +630,7 @@ function attachSwipe(wrap, row, id, left, right) {
       return;
     }
     const from = getComputedStyle(row).transform;
+    rebound?.cancel();
     const x = from === 'none' ? 0 : new DOMMatrixReadOnly(from).m41;
     const overshoot = Math.min(4, Math.abs(x) * .075) * -Math.sign(x);
     const animation = row.animate([
@@ -648,6 +652,8 @@ function attachSwipe(wrap, row, id, left, right) {
   }
 
   function commitSwipe(action, date) {
+    rebound?.cancel();
+    rebound = null;
     committed = true;
     previewSwipeTab(row);
     const destination = swipeDestination(action);
@@ -755,11 +761,11 @@ function attachSwipe(wrap, row, id, left, right) {
         document.documentElement.clientWidth / 2, 0, 'schedule');
     }
     if (gestureRow === row) {
-      if (!scheduling || distance < threshold) closeRowGesture();
+      if (!scheduling || distance < threshold || tomorrow) closeRowGesture();
       else highlightRowGesture(event.clientX, event.clientY);
     }
     if (scheduleLabel && hints[1].dataset.destination !== (tomorrow ? '1' : '0')) {
-      scheduleLabel.textContent = tomorrow ? 'Tomorrow' : 'Pick a date';
+      scheduleLabel.textContent = tomorrow ? 'Tomorrow' : 'Schedule';
       hints[1].firstElementChild.innerHTML = destinationIcon(scheduleLabel.textContent);
       hints[1].dataset.destination = tomorrow ? 1 : 0;
     }
@@ -788,7 +794,8 @@ function attachSwipe(wrap, row, id, left, right) {
     if (event.pointerId !== pointer) return;
     pointer = null;
     clearTimeout(holdTimer);
-    const picked = gestureRow === row && event.type === 'pointerup' && rowGestureTarget(event.clientX, event.clientY);
+    const picked = (holding || steering) && gestureRow === row && event.type === 'pointerup'
+      && rowGestureTarget(event.clientX, event.clientY);
     if (holding) {
       holding = false;
       highlightRowGesture(-1, -1);
@@ -805,12 +812,11 @@ function attachSwipe(wrap, row, id, left, right) {
       picked.click();
       return;
     }
-    if (gestureRow === row) closeRowGesture();
+    if (gestureRow === row && event.type !== 'pointerup') closeRowGesture();
     const target = !steering && event.type === 'pointerup' && Math.abs(distance) >= threshold
       ? distance < 0 ? left : right : null;
-    if (target?.action === 'schedule' && distance < tomorrowThreshold) {
-      openSwipeDatePicker();
-    } else if (target) {
+    if (target && (target.action !== 'schedule' || distance >= tomorrowThreshold)) {
+      if (gestureRow === row) closeRowGesture();
       commitSwipe(target.action, target.action === 'schedule' ? calendarDate(1) : undefined);
     } else {
       settleSwipe();
@@ -865,7 +871,14 @@ function taskRows() {
 }
 
 function focusRow(row, options) {
-  (row?.querySelector(editingOrder ? '.task-reorder' : '.task-title-button') || byId('viewTitle')).focus(options);
+  if (row) row.querySelector(editingOrder ? '.task-reorder' : '.task-title-button')?.focus(options);
+  else focusViewTitle();
+}
+
+function focusViewTitle() {
+  if (!mobileLayout.matches || document.documentElement.hasAttribute('data-keyboard-focus')) {
+    byId('viewTitle').focus({ preventScroll: true });
+  }
 }
 
 function replaceTaskList(...nodes) {
@@ -1009,7 +1022,7 @@ function switchView(view, swipeOffset = 0) {
   setReach(false);
   listTransition?.cancel();
   swipeArrivals.clear();
-  if (document.activeElement.closest('.task-wrap')) byId('viewTitle').focus({ preventScroll: true });
+  if (document.activeElement.closest('.task-wrap')) focusViewTitle();
   currentView = view;
   if (view !== 'today') closeBatchPreview();
   setReorderMode(false);
@@ -1555,7 +1568,7 @@ function attachListGestures() {
 }
 byId('exitReach').addEventListener('click', () => {
   setReach(false);
-  byId('viewTitle').focus({ preventScroll: true });
+  focusViewTitle();
 });
 
 const actionItems = byId('quickActionItems');
@@ -1675,8 +1688,9 @@ function setQuickActions(open, animate = true) {
 
   // Measure the outgoing drawer before collapsing an expanded category row.
   if (morph) startControlMorph(from, quickSurfaceFrame(open ? quickActions : composer));
-  if (open) byId('closeQuickActions').focus({ preventScroll: true });
-  else if (filterRow.parentElement === quickActions) {
+  if (open) {
+    if (document.documentElement.hasAttribute('data-keyboard-focus')) byId('closeQuickActions').focus({ preventScroll: true });
+  } else if (filterRow.parentElement === quickActions) {
     filterRow.hidden = true;
     mobileFilter.setAttribute('aria-expanded', 'false');
   }
@@ -2237,7 +2251,8 @@ function selectWheelChoice(choice) {
 }
 
 function destinationIcon(label) {
-  return `<svg class="destination-icon" viewBox="0 0 16 16" aria-hidden="true">${destinationGlyphs[label]}</svg>`;
+  const glyph = destinationGlyphs[label === 'Schedule' ? 'Pick a date' : label];
+  return `<svg class="destination-icon" viewBox="0 0 16 16" aria-hidden="true">${glyph}</svg>`;
 }
 
 for (const [index, label] of quickAddDestinations.entries()) {
