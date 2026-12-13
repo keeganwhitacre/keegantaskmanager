@@ -3,6 +3,8 @@
 
 [hidden] { display: none !important; }
 .desktop-only, .dock-icon-btn.desktop-only { display: none; }
+#workspaceFilters, #workspaceActions, #workspaceActionMenu, #workspaceMarkingMenu,
+.workspace-shortcuts, .workspace-capture-controls, .workspace-search-toggle { display: none; }
 
 #tasksView { display: flex; flex: 1; flex-direction: column; min-height: 0; min-width: 0; }
 #taskScroll { padding-bottom: calc(max(23px, var(--safe-bottom)) + 140px); }
