@@ -26,7 +26,6 @@ const destinationGlyphs = {
   Today: '<circle cx="8" cy="8" r="3"/><path d="M8 1v2m0 10v2M1 8h2m10 0h2M3 3l1.2 1.2m7.6 7.6L13 13m0-10-1.2 1.2m-7.6 7.6L3 13"/>',
   Tomorrow: '<path d="M2 12h12M4 9a4 4 0 0 1 8 0M8 1v2M2 4l1.5 1.5M14 4l-1.5 1.5"/>',
   Someday: '<circle cx="8" cy="8" r="6"/><path d="M8 4.5V8l2 1.5"/>',
-  'Pick a date': '<rect x="2" y="3.5" width="12" height="10.5" rx="2"/><path d="M2 7h12M5 2v3m6-3v3"/>',
 };
 const destinationButton = byId('quickAddDestination');
 const destinationPicker = byId('destinationPicker');
@@ -39,7 +38,6 @@ const searchWrap = byId('searchWrap');
 const filterRow = byId('filterRow');
 const search = byId('searchInput');
 const titleInput = byId('taskTitleInput');
-const finishIcon = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 4 4L19 6"/></svg>';
 
 let currentView = 'today';
 let desktop;
@@ -461,7 +459,6 @@ function openRowGesture(row, actions, x, y, kind) {
     button.type = 'button';
     if (danger) button.classList.add('gesture-danger');
     if (destination !== undefined) button.dataset.destination = destination;
-    if (kind === 'schedule') button.innerHTML = destinationIcon(label);
     if (icon) {
       const glyph = document.createElement('span');
       glyph.className = 'row-gesture-icon';
@@ -591,8 +588,9 @@ function attachSwipe(wrap, row, id, left, right) {
     hint.className = `swipe-hint ${index === 0 ? 'left' : 'right'}${target.action === 'finish' ? ' complete' : ''}`;
     hint.dataset.destination = target.action === 'finish' ? 'complete' : '0';
     hint.setAttribute('aria-hidden', 'true');
-    const icon = target.action === 'finish' ? finishIcon : destinationIcon(target.label);
-    hint.innerHTML = '<span class="swipe-glyph">' + icon + '</span><span>' + target.label + '</span>';
+    const caption = document.createElement('span');
+    caption.textContent = target.label;
+    hint.append(caption);
     wrap.append(hint);
     return hint;
   });
@@ -624,6 +622,7 @@ function attachSwipe(wrap, row, id, left, right) {
     row.style.transform = '';
     wrap.classList.remove('swipe-lifted');
     wrap.style.removeProperty('--swipe-lift');
+    wrap.style.removeProperty('--swipe-tint-progress');
   }
 
   function settleSwipe() {
@@ -769,7 +768,6 @@ function attachSwipe(wrap, row, id, left, right) {
     const tomorrow = scheduling && distance >= tomorrowThreshold;
     if (scheduling && distance >= threshold && !tomorrow && gestureRow !== row) {
       const options = [
-        { label: 'Tomorrow', destination: 1, date: calendarDate(1), run: () => commitSwipe('schedule', calendarDate(1)) },
         { label: 'Someday', destination: 2, date: 'someday', run: () => commitSwipe('someday') },
         { label: 'Pick a date', destination: 0, run: openSwipeDatePicker },
       ];
@@ -782,11 +780,13 @@ function attachSwipe(wrap, row, id, left, right) {
     }
     if (scheduleLabel && hints[1].dataset.destination !== (tomorrow ? '1' : '0')) {
       scheduleLabel.textContent = tomorrow ? 'Tomorrow' : 'Schedule';
-      hints[1].firstElementChild.innerHTML = destinationIcon(scheduleLabel.textContent);
       hints[1].dataset.destination = tomorrow ? 1 : 0;
     }
     const span = scheduling ? 118 : 82;
     const travel = Math.abs(distance);
+    const commitDistance = scheduling && Number.isFinite(tomorrowThreshold) ? tomorrowThreshold : threshold;
+    const armed = scheduling ? tomorrow : travel >= threshold;
+    wrap.style.setProperty('--swipe-tint-progress', Math.min(1, travel / commitDistance) * 34 + '%');
     const resisted = travel <= threshold ? travel - 12 * (travel / threshold) ** 2
       : threshold - 12 + span * (1 - Math.exp(-.68 * (travel - threshold) / span));
     const carry = originOffset * Math.max(0, 1 - Math.abs(dx) / 42);
@@ -801,7 +801,7 @@ function attachSwipe(wrap, row, id, left, right) {
       if (hint) {
         const visible = index === 0 ? distance < 0 : distance > 0;
         hint.style.opacity = visible ? Math.min(1, Math.abs(distance) / 44) : 0;
-        hint.classList.toggle('ready', visible && Math.abs(distance) >= threshold);
+        hint.classList.toggle('ready', visible && armed);
       }
     });
   });
@@ -2271,7 +2271,7 @@ function selectWheelChoice(choice) {
 }
 
 function destinationIcon(label) {
-  const glyph = destinationGlyphs[label === 'Schedule' ? 'Pick a date' : label];
+  const glyph = destinationGlyphs[label];
   return `<svg class="destination-icon" viewBox="0 0 16 16" aria-hidden="true">${glyph}</svg>`;
 }
 
